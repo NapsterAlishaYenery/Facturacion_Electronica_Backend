@@ -235,6 +235,68 @@ const signMyInvoice = catchAsync(async (req, res) => {
     });
 });
 
+
+// ------------------------------------------------------------
+// POST /api/invoices/me/:id/send
+// Envía el e-CF firmado a DGII (o RFCE si es tipo 32 < 250K)
+// ------------------------------------------------------------
+const sendMyInvoice = catchAsync(async (req, res) => {
+    const reqInfo = { ip: req.ip, userAgent: req.get('user-agent') };
+
+    const result = await invoicesService.sendMyInvoice(
+        req.user.companyId,
+        req.params.id,
+        req.user,
+        reqInfo
+    );
+
+    res.json({
+        success: true,
+        message: result.sentVia === 'rfce'
+            ? 'RFCE sent to DGII successfully'
+            : 'Invoice sent to DGII successfully',
+        data: result
+    });
+});
+
+// ------------------------------------------------------------
+// POST /api/invoices/me/:id/send-rfce
+// Fuerza el envío del RFCE (aunque el e-CF no se haya enviado)
+// ------------------------------------------------------------
+const sendMyInvoiceRfce = catchAsync(async (req, res) => {
+    const reqInfo = { ip: req.ip, userAgent: req.get('user-agent') };
+
+    const result = await invoicesService.sendMyInvoiceRfce(
+        req.user.companyId,
+        req.params.id,
+        req.user,
+        reqInfo
+    );
+
+    res.json({
+        success: true,
+        message: 'RFCE sent to DGII successfully',
+        data: result
+    });
+});
+
+// ------------------------------------------------------------
+// GET /api/invoices/me/:id/dgii-status
+// Consulta a DGII el estado actual (e-CF o RFCE según trackId)
+// ------------------------------------------------------------
+const getMyInvoiceDgiiStatus = catchAsync(async (req, res) => {
+    const result = await invoicesService.getMyInvoiceDgiiStatus(
+        req.user.companyId,
+        req.params.id
+    );
+
+    res.json({
+        success: true,
+        message: 'OK',
+        data: result
+    });
+});
+
 module.exports = {
     listMyInvoices,
     getMyInvoiceById,
@@ -246,6 +308,9 @@ module.exports = {
     getMyInvoicePDF,
     getMyInvoiceXML,
     getMyInvoiceRFCEXML,
-    signMyInvoice
+    signMyInvoice,
+    sendMyInvoice,  
+    sendMyInvoiceRfce,
+    getMyInvoiceDgiiStatus
 };
 

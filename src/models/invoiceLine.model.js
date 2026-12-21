@@ -197,6 +197,12 @@ const InvoiceLine = sequelize.define('InvoiceLine', {
             }
         }
     },
+    itbisIncluido: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+        field: 'itbis_incluido'
+    },
     itbisAmount: {
         type: DataTypes.DECIMAL(15, 2),
         allowNull: false,

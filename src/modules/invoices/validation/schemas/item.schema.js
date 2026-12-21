@@ -2,6 +2,11 @@ const Joi = require('joi');
 
 // Item de línea — se usa en create y en update
 const itemSchema = Joi.object({
+
+    // ---------- ITBIS incluido en el precio unitario ----------
+    itbisIncluido: Joi.boolean().default(false)
+        .messages({ 'boolean.base': 'itbisIncluido must be a boolean' }),
+
     // ---------- Identificación ----------
     itemCode: Joi.string().max(50).optional().allow(null, ''),
 

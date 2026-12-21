@@ -15,6 +15,11 @@ const { getMyInvoicePDF } = require('./pdf.service');
 const { getMyInvoiceXML, getMyInvoiceRFCEXML } = require('./xml.service');
 const { signMyInvoice } = require('./sign.service');
 
+// 🆕 Envío a DGII
+const { sendMyInvoice } = require('./send.service');
+const { sendMyInvoiceRfce } = require('./send-rfce.service');
+const { getMyInvoiceDgiiStatus } = require('./dgii-status.service');
+
 // Helpers reutilizables (para internalBilling y otros consumidores)
 const { assignNextNCF } = require('./ncf/assign-next-ncf');
 const { resolveModifiedInvoice } = require('./ncf/build-reference');
@@ -39,6 +44,9 @@ module.exports = {
     getMyInvoiceXML,
     getMyInvoiceRFCEXML,
     signMyInvoice,
+    sendMyInvoice,
+    sendMyInvoiceRfce,
+    getMyInvoiceDgiiStatus,
 
     // Helpers reutilizables para internalBilling
     _helpers: {

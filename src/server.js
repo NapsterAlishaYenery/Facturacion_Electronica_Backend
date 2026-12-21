@@ -16,6 +16,7 @@ require('./models');
 const sequelize = require('./config/database');
 
 // Importar rutas (las agregaremos gradualmente)
+const feInboundRoutes = require('./modules/fe-inbound/fe-inbound.routes');
 const authRoutes = require('./modules/auth/auth.routes');
 const companiesRoutes = require('./modules/companies/companies.routes');
 const sequencesRoutes = require('./modules/sequences/sequences.routes');
@@ -27,9 +28,10 @@ const productsRoutes = require('./modules/pos/products/products.routes');
 const posRoutes = require('./modules/pos/pos.routes');
 const apiKeysRoutes = require('./modules/api-key/api-keys.routes');
 const statsRoutes = require('./modules/stats/stats.routes');
-const autdiRoutes = require('./modules/audit/audit.routes')
-const jobRoutes = require('./modules/jobs/jobs.routes')
-const locationRoutes = require('./modules/locations/locations.routes')
+const autdiRoutes = require('./modules/audit/audit.routes');
+const jobRoutes = require('./modules/jobs/jobs.routes');
+const locationRoutes = require('./modules/locations/locations.routes');
+const approvalsRoutes = require('./modules/approvals/approvals.routes');
 
 // Imports (middlewares)
 const apiKeyLimiter = require('./shared/middlewares/apiKeyRateLimit.middleware');
@@ -72,7 +74,7 @@ app.use(compression());
 app.use(express.json({ limit: '10mb' })); // e-CF XML puede ser grande
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-
+app.use('/fe', feInboundRoutes);
 app.use('/api', apiKeyLimiter, apiKeyMiddleware);
 
 // Ruta de health check (para monitoreo)
@@ -95,7 +97,7 @@ app.use('/api/stats', statsRoutes);
 app.use('/api/audit-logs', autdiRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/locations', locationRoutes );
-
+app.use('/api/approvals', approvalsRoutes);
 
 // Middleware global de errores
 // ... después de todas las rutas

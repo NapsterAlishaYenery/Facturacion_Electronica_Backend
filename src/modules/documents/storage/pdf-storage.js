@@ -37,7 +37,7 @@ function buildPDFPath(invoice, format = 'a4') {
         String(invoice.companyId),
         String(year),
         month,
-        `${invoice.ncf}${suffix}.pdf`
+        `${invoice.issuerRnc}${invoice.ncf}${suffix}.pdf`    // ← RNC + eNCF
     );
 }
 

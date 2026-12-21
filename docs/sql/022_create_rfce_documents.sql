@@ -52,3 +52,11 @@ COMMENT ON COLUMN rfce_documents.xml_content IS 'XML del RFCE sin firmar (audito
 COMMENT ON COLUMN rfce_documents.xml_signed IS 'XML del RFCE firmado (listo para enviar a DGII)';
 
 COMMIT;
+
+-- NOTA ESTE CREATE NO DEBE LLEVAR TRACK ID 
+-- ya lo elimine del sql de mi sistema local con
+-- -- 1. Borrar el índice (debe ir antes de la columna)
+-- DROP INDEX IF EXISTS idx_rfce_documents_track_id;
+
+-- -- 2. Borrar la columna
+-- ALTER TABLE rfce_documents DROP COLUMN IF EXISTS track_id;

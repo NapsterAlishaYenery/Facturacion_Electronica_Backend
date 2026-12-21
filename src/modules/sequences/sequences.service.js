@@ -171,8 +171,8 @@ async function createMySequence(companyId, data, reqUser, reqInfo = {}) {
     }
 
     const rangeSize = endInt - startInt + 1;
-    if (rangeSize > 1000000) {
-        throw new AppError('Range cannot exceed 1,000,000 numbers', 400, 'RANGE_TOO_LARGE');
+    if (rangeSize > 10000000) {
+        throw new AppError('Range cannot exceed 10,000,000 numbers', 400, 'RANGE_TOO_LARGE');
     }
 
     // 2. Cargar empresa (fuera de la tx)
@@ -360,8 +360,8 @@ async function updateMySequence(companyId, sequenceId, updates, reqUser, reqInfo
         }
 
         const rangeSize = newEnd - newStart + 1;
-        if (rangeSize > 1000000) {
-            throw new AppError('Range cannot exceed 1,000,000 numbers', 400, 'RANGE_TOO_LARGE');
+        if (rangeSize > 10000000) {
+            throw new AppError('Range cannot exceed 10,000,000 numbers', 400, 'RANGE_TOO_LARGE');
         }
 
         // Validar solapamiento (excluyendo esta misma secuencia)

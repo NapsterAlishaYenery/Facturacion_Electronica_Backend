@@ -71,11 +71,6 @@ const RfceDocument = sequelize.define('RfceDocument', {
             }
         }
     },
-    trackId: {
-        type: DataTypes.STRING(50),
-        allowNull: true,
-        field: 'track_id'
-    },
     dgiiResponse: {
         type: DataTypes.JSONB,
         allowNull: true,
@@ -97,7 +92,6 @@ const RfceDocument = sequelize.define('RfceDocument', {
     indexes: [
         { fields: ['invoice_id'], unique: true, name: 'uq_rfce_documents_invoice_id' },
         { fields: ['status'], name: 'idx_rfce_documents_status' },
-        { fields: ['track_id'], name: 'idx_rfce_documents_track_id' }
     ]
 });
 

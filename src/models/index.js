@@ -24,6 +24,8 @@ const Municipality = require('./municipality.model');
 const InvoiceSubtotal = require('./invoiceSubtotal.model');
 const InvoiceDiscountCharge = require('./invoiceDiscountCharge.model');
 const RfceDocument = require('./RfceDocument');
+const InboundEcfDocument = require('./InboundEcfDocument');
+const DgiiToken = require('./DgiiToken');
 
 // ============================================================
 // Company (1) ─── (N) Subscription
@@ -382,6 +384,36 @@ RfceDocument.belongsTo(Invoice, {
     foreignKey: 'invoiceId'
 });
 
+// ============================================================
+// Company (1) ─── (N) InboundEcfDocument
+// ============================================================
+// Módulo ACECF — e-CF entrantes que la empresa debe aprobar/rechazar
+Company.hasMany(InboundEcfDocument, {
+    foreignKey: 'companyId',
+    as: 'inboundDocuments',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE'
+});
+InboundEcfDocument.belongsTo(Company, {
+    foreignKey: 'companyId',
+    as: 'company'
+});
+
+// ============================================================
+// Company (1) ─── (1) DgiiToken
+// Cache del token JWT de DGII (1 activo por empresa)
+// ============================================================
+Company.hasOne(DgiiToken, {
+    foreignKey: 'companyId',
+    as: 'dgiiToken',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE'
+});
+DgiiToken.belongsTo(Company, {
+    foreignKey: 'companyId',
+    as: 'company'
+});
+
 
 
 // ============================================================
@@ -407,4 +439,6 @@ module.exports = {
     InvoiceSubtotal,
     InvoiceDiscountCharge,
     RfceDocument,
+    InboundEcfDocument,
+    DgiiToken
 };

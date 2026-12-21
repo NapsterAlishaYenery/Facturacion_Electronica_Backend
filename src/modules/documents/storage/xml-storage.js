@@ -1,109 +1,84 @@
 // ============================================================
 // Storage de XML en disco
-//
-// Escribe y lee los XMLs generados por xml-integrator.
-// La fuente de verdad es la BD (invoices.xml_content).
-// El disco es para auditoría (DGII exige 10 años) y descarga.
-//
-// Estructura:
-//   uploads/xml/{companyId}/{year}/{month}/{ncf}.xml
-//   uploads/xml/{companyId}/{year}/{month}/{ncf}.signed.xml
+// Solo se guarda el XML FIRMADO (respaldo legal DGII 10 años).
+// Estructura: uploads/xml/{companyId}/{year}/{month}/{ncf}.xml
 // ============================================================
 
 const fs = require('fs').promises;
 const path = require('path');
 
-// ------- helpers -------
-
-// ------------------------------------------------------------
-// Ruta base configurable por .env (default: uploads/xml)
-// ------------------------------------------------------------
 function getBasePath() {
     return process.env.UPLOADS_XML_PATH || 'uploads/xml';
 }
 
-// ------------------------------------------------------------
-// Construye la ruta completa del XML
-// ------------------------------------------------------------
-function buildXMLPath(invoice, signed = false) {
+function buildXMLPath(invoice, companyRnc) {
     const basePath = getBasePath();
     const issuedDate = new Date(invoice.issuedAt);
     const year = issuedDate.getUTCFullYear();
     const month = String(issuedDate.getUTCMonth() + 1).padStart(2, '0');
-    const suffix = signed ? '.signed.xml' : '.xml';
 
     return path.join(
         basePath,
         String(invoice.companyId),
         String(year),
         month,
-        `${invoice.ncf}${suffix}`
+        `${companyRnc}${invoice.ncf}.xml`   // ← RNC + NCF
     );
 }
 
-// ------------------------------------------------------------
-// Crea directorios recursivamente si no existen
-// ------------------------------------------------------------
 async function ensureDirectory(dirPath) {
     await fs.mkdir(dirPath, { recursive: true });
 }
 
-// ------- module functions -------
-
-// ------------------------------------------------------------
-// Escribe el XML unsigned en disco.
-// Devuelve la ruta absoluta o lanza error si falla.
-// ------------------------------------------------------------
-async function saveXMLToDisk(invoice, xmlContent) {
-    if (!xmlContent) {
-        throw new Error('saveXMLToDisk: xmlContent is required');
-    }
-
-    const fullPath = buildXMLPath(invoice, false);
-    await ensureDirectory(path.dirname(fullPath));
-    await fs.writeFile(fullPath, xmlContent, 'utf8');
-
-    return fullPath;
-}
-
-// ------------------------------------------------------------
-// Escribe el XML signed en disco.
-// Solo se llama desde Fase 9 (después de firmar).
-// ------------------------------------------------------------
-async function saveSignedXMLToDisk(invoice, xmlSigned) {
+/**
+ * Guarda el XML firmado en disco (sobrescribe si existe).
+ * @param {Invoice} invoice
+ * @param {string} xmlSigned - XML firmado
+ * @returns {Promise<string>} ruta absoluta
+ */
+async function saveSignedXMLToDisk(invoice, xmlSigned, companyRnc) {
     if (!xmlSigned) {
         throw new Error('saveSignedXMLToDisk: xmlSigned is required');
     }
-
-    const fullPath = buildXMLPath(invoice, true);
+    if (!companyRnc) {
+        throw new Error('companyRnc is required');
+    }
+    const fullPath = buildXMLPath(invoice, companyRnc);
     await ensureDirectory(path.dirname(fullPath));
     await fs.writeFile(fullPath, xmlSigned, 'utf8');
-
     return fullPath;
 }
 
-// ------------------------------------------------------------
-// Lee el XML del disco. Si no existe, retorna null.
-// NO lanza si el archivo no está.
-// ------------------------------------------------------------
-async function readXMLFromDisk(invoice, type = 'unsigned') {
-    const signed = type === 'signed';
-
+/**
+ * Lee el XML firmado del disco. Si no existe, retorna null.
+ */
+async function readSignedXMLFromDisk(invoice) {
     try {
-        const fullPath = buildXMLPath(invoice, signed);
+        const fullPath = buildXMLPath(invoice);
         return await fs.readFile(fullPath, 'utf8');
     } catch (err) {
-        if (err.code === 'ENOENT') return null;   // archivo no existe
-        throw err;                                 // otro error (permisos, etc.)
+        if (err.code === 'ENOENT') return null;
+        throw err;
     }
 }
 
-// ------------------------------------------------------------
-// Verifica si el XML existe en disco.
-// ------------------------------------------------------------
-async function xmlExists(invoice, signed = false) {
+/**
+ * Borra el XML del disco (si existe).
+ */
+async function deleteXMLFromDisk(invoice) {
     try {
-        const fullPath = buildXMLPath(invoice, signed);
+        const fullPath = buildXMLPath(invoice);
+        await fs.unlink(fullPath);
+        return true;
+    } catch (err) {
+        if (err.code === 'ENOENT') return false;
+        throw err;
+    }
+}
+
+async function xmlExists(invoice) {
+    try {
+        const fullPath = buildXMLPath(invoice);
         await fs.access(fullPath);
         return true;
     } catch {
@@ -111,10 +86,17 @@ async function xmlExists(invoice, signed = false) {
     }
 }
 
+// Aliases para compatibilidad con código viejo
+const saveXMLToDisk = saveSignedXMLToDisk;
+const readXMLFromDisk = readSignedXMLFromDisk;
+
 module.exports = {
     buildXMLPath,
-    saveXMLToDisk,
     saveSignedXMLToDisk,
-    readXMLFromDisk,
-    xmlExists
+    readSignedXMLFromDisk,
+    deleteXMLFromDisk,
+    xmlExists,
+    // Aliases
+    saveXMLToDisk,
+    readXMLFromDisk
 };

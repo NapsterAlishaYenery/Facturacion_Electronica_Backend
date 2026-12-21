@@ -4,169 +4,190 @@
         <meta charset="UTF-8">
         <title>{{typeName}} — {{ncf}}</title>
         <style>
-    @page {
-        size: 80mm auto;
-        margin: 0;
-    }
+    @page { size: 80mm auto; margin: 0; }
     * { box-sizing: border-box; }
     body {
         font-family: 'Helvetica', 'Arial', sans-serif;
-        font-size: 9px;
+        font-size: 8.5px;
         color: #000;
         margin: 0;
-        padding: 4mm 3mm;
+        padding: 3mm;
         line-height: 1.3;
         width: 80mm;
     }
+
+    /* === Utilidades === */
     .center { text-align: center; }
     .right { text-align: right; }
     .bold { font-weight: bold; }
-    .small { font-size: 8px; }
-    .tiny { font-size: 7px; }
     .uppercase { text-transform: uppercase; letter-spacing: 0.5px; }
 
     .separator {
         border-top: 1px dashed #000;
-        margin: 3mm 0;
+        margin: 2.5mm 0;
     }
 
-    .header {
-        text-align: center;
-        margin-bottom: 2mm;
-    }
-    .company-name {
-        font-size: 12px;
-        font-weight: bold;
-        text-transform: uppercase;
-    }
-    .company-info {
-        font-size: 8px;
-        margin-top: 1mm;
-    }
-
+    /* === Header emisor === */
+    .header { text-align: center; }
     .company-logo {
         max-width: 35mm;
-        max-height: 20mm;
+        max-height: 18mm;
         width: auto;
         height: auto;
         object-fit: contain;
         display: block;
         margin: 0 auto 2mm auto;
     }
-
-    .doc-title {
-        font-size: 10px;
+    .company-name {
+        font-size: 11px;
         font-weight: bold;
         text-transform: uppercase;
-        margin: 2mm 0;
+        line-height: 1.2;
     }
-    .ncf-large {
+    .company-info {
+        font-size: 7.5px;
+        margin-top: 0.4mm;
+        color: #333;
+    }
+
+    /* === Documento === */
+    .doc-type {
+        font-size: 9.5px;
+        font-weight: bold;
+        text-transform: uppercase;
+        line-height: 1.2;
+    }
+    .ncf {
         font-family: 'Courier New', monospace;
         font-size: 12px;
         font-weight: bold;
         letter-spacing: 1px;
         margin: 1mm 0;
     }
+    .doc-meta {
+        font-size: 7.5px;
+        color: #333;
+        margin-top: 1mm;
+        line-height: 1.35;
+    }
     .status {
         display: inline-block;
-        padding: 1mm 3mm;
+        padding: 0.5mm 2mm;
         border: 1px solid #000;
-        font-size: 7px;
+        font-size: 6.5px;
         text-transform: uppercase;
         margin-top: 1mm;
     }
 
-    .info-block {
-        margin: 2mm 0;
+    /* === Títulos de sección === */
+    .section-title {
+        font-size: 7.5px;
+        font-weight: bold;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-bottom: 1px solid #000;
+        padding-bottom: 0.5mm;
+        margin-bottom: 1mm;
+        margin-top: 1.5mm;
     }
+
+    /* === Filas info === */
     .info-row {
         display: flex;
         justify-content: space-between;
         margin-bottom: 0.5mm;
-        font-size: 8px;
+        font-size: 7.5px;
+        gap: 2mm;
     }
-    .info-row .label {
-        flex: 0 0 auto;
-        color: #333;
-    }
-    .info-row .value {
-        flex: 1;
-        text-align: right;
-        font-weight: 500;
-    }
+    .info-row .label { flex: 0 0 auto; color: #333; }
+    .info-row .value { flex: 1; text-align: right; font-weight: 500; }
 
+    /* === Ítems === */
     table.items {
         width: 100%;
         border-collapse: collapse;
-        margin: 2mm 0;
-        font-size: 8px;
+        font-size: 7.5px;
+        margin: 1mm 0;
     }
     table.items thead th {
-        border-bottom: 1px solid #000;
         border-top: 1px solid #000;
+        border-bottom: 1px solid #000;
         padding: 1mm 0;
         text-align: left;
+        font-size: 7px;
         font-weight: bold;
         text-transform: uppercase;
-        font-size: 7px;
     }
     table.items thead th.num { text-align: right; }
     table.items tbody td {
-        padding: 0.5mm 0;
-        font-size: 8px;
+        padding: 1mm 0;
+        font-size: 7.5px;
         vertical-align: top;
+        border-bottom: 1px dotted #ccc;
     }
     table.items tbody td.num {
         text-align: right;
         font-family: 'Courier New', monospace;
         white-space: nowrap;
     }
-    table.items tbody tr.item-separator td {
-        border-top: 1px dotted #ccc;
-        padding-top: 1mm;
-    }
-    .item-desc {
+    .item-name { font-weight: bold; display: block; }
+    .item-detail {
+        font-size: 6.5px;
+        color: #444;
         display: block;
-        font-size: 8px;
-        font-weight: 500;
+        margin-top: 0.2mm;
     }
-    .item-description {
-        display: block;
-        font-size: 7px;
-        color: #666;
-        font-style: italic;
-        margin-top: 0.3mm;
-        line-height: 1.25;
-    }
-    .item-code {
-        display: block;
-        font-size: 6px;
-        color: #666;
-    }
-    .item-recargo {
-        display: block;
-        font-size: 7px;
-        color: #b45309;
-        margin-top: 0.3mm;
+    .item-extra {
+        font-size: 6.5px;
+        color: #444;
         font-family: 'Courier New', monospace;
+        display: inline-block;
+        margin-right: 1.5mm;
+    }
+    .indicador-tag {
+        display: inline-block;
+        font-size: 6px;
+        padding: 0.3mm 1mm;
+        background: #e0e0e0;
+        border-radius: 1mm;
+        font-weight: bold;
+        margin-top: 0.5mm;
     }
 
-    .totales {
-        margin: 2mm 0;
+    /* === Descuentos / Recargos globales === */
+    table.descuentos {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 7px;
+        margin: 1mm 0;
     }
+    table.descuentos thead th {
+        border-bottom: 1px solid #000;
+        padding: 0.5mm 0;
+        text-align: left;
+        font-size: 6.5px;
+        font-weight: bold;
+    }
+    table.descuentos thead th.num { text-align: right; }
+    table.descuentos tbody td {
+        padding: 0.5mm 0;
+        font-size: 7px;
+        border-bottom: 1px dotted #ccc;
+        vertical-align: top;
+    }
+    table.descuentos tbody td.num {
+        text-align: right;
+        font-family: 'Courier New', monospace;
+        white-space: nowrap;
+    }
+
+    /* === Totales === */
+    .totales { margin: 1mm 0; }
     .totales-row {
         display: flex;
         justify-content: space-between;
-        font-size: 9px;
-        margin-bottom: 0.5mm;
-    }
-    .totales-row.total-final {
-        border-top: 2px solid #000;
-        border-bottom: 2px solid #000;
-        padding: 1.5mm 0;
-        margin-top: 1.5mm;
-        font-size: 12px;
-        font-weight: bold;
+        font-size: 8px;
+        margin-bottom: 0.3mm;
     }
     .totales-row .label { flex: 0 0 auto; }
     .totales-row .value {
@@ -174,57 +195,98 @@
         text-align: right;
         font-family: 'Courier New', monospace;
     }
-    .totales-row .value.recargos {
-        color: #b45309;
+    .totales-row.total-final {
+        border-top: 1.5px solid #000;
+        border-bottom: 1.5px solid #000;
+        padding: 1mm 0;
+        margin-top: 1mm;
+        font-size: 10px;
+        font-weight: bold;
     }
 
+    /* === QR + Firma (DGII: abajo izquierda, mín 22x22mm) === */
     .qr-section {
-        text-align: center;
-        margin-top: 3mm;
+        display: flex;
+        justify-content: flex-start;
+        align-items: flex-start;
+        gap: 3mm;
+        margin-top: 2mm;
+        padding-top: 2mm;
+        border-top: 1px dashed #000;
+        page-break-inside: avoid;
     }
-    .qr-section img {
-        width: 30mm;
-        height: 30mm;
+    .qr-block {
+        flex: 0 0 auto;
+        text-align: center;
+    }
+    .qr-block img {
+        width: 26mm;
+        height: 26mm;
+        display: block;
     }
     .security-code {
         font-family: 'Courier New', monospace;
-        font-size: 11px;
+        font-size: 9px;
         font-weight: bold;
-        letter-spacing: 2px;
-        margin-top: 1mm;
+        letter-spacing: 1.5px;
+        margin-top: 0.5mm;
+        color: #000;
     }
-    .legal-note {
-        font-size: 6.5px;
-        color: #333;
-        margin-top: 2mm;
-        line-height: 1.3;
+    .qr-legend {
+        font-size: 6px;
+        color: #444;
+        margin-top: 0.2mm;
+    }
+    .draft-watermark {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 26mm;
+        height: 26mm;
+        font-size: 7px;
+        font-weight: bold;
+        color: #b71c1c;
+        background: #ffebee;
+        border: 1px dashed #b71c1c;
+        border-radius: 1mm;
+        padding: 2mm;
         text-align: center;
+    }
+    .firma-block {
+        flex: 1;
+        font-size: 7px;
+        color: #333;
+        line-height: 1.35;
+        min-width: 0;
+    }
+    .fecha-firma {
+        font-size: 8px;
+        color: #111;
+        margin-bottom: 1mm;
+        line-height: 1.3;
+    }
+    .fecha-firma strong { text-transform: uppercase; }
+    .legal-note {
+        font-size: 6px;
+        color: #444;
+        line-height: 1.3;
+        margin-top: 1mm;
     }
 
     .thanks {
         text-align: center;
-        font-size: 9px;
+        font-size: 8.5px;
         font-weight: bold;
-        margin-top: 3mm;
+        margin-top: 2.5mm;
         text-transform: uppercase;
     }
-    .draft-watermark-ticket {
-    display: inline-block;
-    font-size: 7pt;
-    font-weight: bold;
-    color: #b71c1c;
-    background: #ffebee;
-    border: 1px dashed #b71c1c;
-    padding: 2mm 3mm;
-    border-radius: 2mm;
-    text-align: center;
-    margin: 2mm 0;
-}
-</style>
+    </style>
     </head>
     <body>
 
-        <!-- ==================== HEADER ==================== -->
+        <!-- ============================================================ -->
+        <!-- HEADER EMISOR                                                -->
+        <!-- ============================================================ -->
         <div class="header">
             {{#if logoUrl}}
             <img src="{{logoUrl}}" alt="{{issuerName}}" class="company-logo">
@@ -233,12 +295,25 @@
             {{#if issuerTradeName}}
             <div class="company-info">{{issuerTradeName}}</div>
             {{/if}}
-            <div class="company-info">RNC: {{issuerRnc}}</div>
-            {{#if issuerPhone}}
-            <div class="company-info">Tel: {{issuerPhone}}</div>
-            {{/if}}
+            <div class="company-info">
+                RNC: {{issuerRnc}}{{#if issuerSucursal}} · Suc:
+                {{issuerSucursal}}{{/if}}
+            </div>
             {{#if issuerAddress}}
             <div class="company-info">{{issuerAddress}}</div>
+            {{/if}}
+            {{#if issuerMunicipioLabel}}
+            <div class="company-info">
+                Municipio: {{issuerMunicipioLabel}}{{#if issuerProvinciaLabel}}
+                · Provincia: {{issuerProvinciaLabel}}{{/if}}
+            </div>
+            {{else}}
+            {{#if issuerProvinciaLabel}}
+            <div class="company-info">Provincia: {{issuerProvinciaLabel}}</div>
+            {{/if}}
+            {{/if}}
+            {{#if issuerPhone}}
+            <div class="company-info">Tel: {{issuerPhone}}</div>
             {{/if}}
             {{#if issuerEmail}}
             <div class="company-info">{{issuerEmail}}</div>
@@ -247,118 +322,182 @@
 
         <div class="separator"></div>
 
-        <!-- ==================== DOC INFO ==================== -->
+        <!-- ============================================================ -->
+        <!-- DOCUMENTO                                                    -->
+        <!-- ============================================================ -->
         <div class="center">
-            <div class="doc-title">{{typeName}}</div>
-            <div class="ncf-large">{{ncf}}</div>
+            <div class="doc-type">{{typeName}}</div>
+            <div class="ncf">{{ncf}}</div>
             <div class="status">{{statusName}}</div>
-        </div>
-
-        <div class="separator"></div>
-
-        <!-- ==================== FECHA ==================== -->
-        <div class="info-block">
-            <div class="info-row">
-                <span class="label">Fecha:</span>
-                <span class="value">{{formatDate issuedAt}}</span>
+            <div class="doc-meta">
+                Fecha Emisión: {{formatDateDDMMYYYY issuedAt}}
+                {{#if fechaVencimientoSecuenciaLabel}}
+                <br>Vence: {{fechaVencimientoSecuenciaLabel}}
+                {{/if}}
+                {{#if (eq totalPaginas 1)}}{{else}}
+                <br>Total Páginas: {{totalPaginas}}
+                {{/if}}
             </div>
         </div>
 
-        <!-- ==================== COMPRADOR ==================== -->
+        <!-- ============================================================ -->
+        <!-- COMPRADOR                                                    -->
+        <!-- ============================================================ -->
         {{#if hasBuyer}}
         <div class="separator"></div>
-        <div class="info-block">
-            <div class="tiny uppercase bold"
-                style="margin-bottom: 1mm;">Comprador</div>
-            {{#if receiverRnc}}
-            <div class="info-row">
-                <span class="label">RNC:</span>
-                <span class="value">{{receiverRnc}}</span>
-            </div>
-            {{/if}}
-            {{#if receiverName}}
-            <div class="info-row">
-                <span class="label">Nombre:</span>
-                <span class="value">{{receiverName}}</span>
-            </div>
-            {{/if}}
-            {{#if receiverIdentificadorExtranjero}}
-            <div class="info-row">
-                <span class="label">ID Ext.:</span>
-                <span class="value">{{receiverIdentificadorExtranjero}}</span>
-            </div>
-            {{/if}}
+        <div class="section-title">Comprador</div>
+        {{#if receiverRnc}}
+        <div class="info-row">
+            <span class="label">RNC:</span>
+            <span class="value">{{receiverRnc}}</span>
         </div>
         {{/if}}
+        {{#if receiverIdentificadorExtranjero}}
+        <div class="info-row">
+            <span class="label">ID Extranjero:</span>
+            <span class="value">{{receiverIdentificadorExtranjero}}</span>
+        </div>
+        {{/if}}
+        {{#if receiverName}}
+        <div class="info-row">
+            <span class="label">Razón Social:</span>
+            <span class="value">{{receiverName}}</span>
+        </div>
+        {{/if}}
+        {{#if isExportacion}}
+        {{#if receiverPais}}
+        <div class="info-row">
+            <span class="label">País:</span>
+            <span class="value">{{receiverPais}}</span>
+        </div>
+        {{/if}}
+        {{/if}}
+        {{/if}}
 
-        <!-- ==================== NOTA 33/34 ==================== -->
+        <!-- ============================================================ -->
+        <!-- REFERENCIA (Notas 33/34)                                     -->
+        <!-- ============================================================ -->
         {{#if isNota}}
         <div class="separator"></div>
-        <div class="info-block">
-            <div class="tiny uppercase bold"
-                style="margin-bottom: 1mm;">Referencia</div>
-            <div class="info-row">
-                <span class="label">NCF Mod.:</span>
-                <span class="value">{{modifiedNcf}}</span>
-            </div>
-            <div class="info-row">
-                <span class="label">Fecha:</span>
-                <span class="value">{{formatDate modifiedNcfDate}}</span>
-            </div>
-            <div class="info-row">
-                <span class="label">Código:</span>
-                <span class="value">{{modificationCode}}</span>
-            </div>
+        <div class="section-title">Información de Referencia</div>
+        <div class="info-row">
+            <span class="label">NCF Modificado:</span>
+            <span class="value">{{modifiedNcf}}</span>
+        </div>
+        {{#if modifiedNcfDate}}
+        <div class="info-row">
+            <span class="label">Fecha NCF Mod.:</span>
+            <span class="value">{{formatDateDDMMYYYY modifiedNcfDate}}</span>
         </div>
         {{/if}}
+        {{#if modificationCode}}
+        <div class="info-row">
+            <span class="label">Código Mod.:</span>
+            <span class="value">{{modificationCode}} —
+                {{modificationCodeLabel}}</span>
+        </div>
+        {{/if}}
+        {{#if modificationReason}}
+        <div class="info-row">
+            <span class="label">Motivo:</span>
+            <span class="value">{{modificationReason}}</span>
+        </div>
+        {{/if}}
+        {{/if}}
 
-        <!-- ==================== EXPORTACIÓN 46 ==================== -->
+        <!-- ============================================================ -->
+        <!-- EXPORTACIÓN (Tipo 46)                                        -->
+        <!-- ============================================================ -->
         {{#if isExportacion}}
         <div class="separator"></div>
-        <div class="info-block">
-            <div class="tiny uppercase bold"
-                style="margin-bottom: 1mm;">Exportación</div>
-            {{#if transporte.paisDestino}}
-            <div class="info-row">
-                <span class="label">Destino:</span>
-                <span class="value">{{transporte.paisDestino}}</span>
-            </div>
-            {{/if}}
-            {{#if infoAdicional.numeroEmbarque}}
-            <div class="info-row">
-                <span class="label">Embarque:</span>
-                <span class="value">{{infoAdicional.numeroEmbarque}}</span>
-            </div>
-            {{/if}}
+        <div class="section-title">Datos de Exportación</div>
+        {{#if transporte.via}}
+        <div class="info-row">
+            <span class="label">Vía:</span>
+            <span class="value">{{transporte.via}}</span>
         </div>
+        {{/if}}
+        {{#if transporte.paisOrigen}}
+        <div class="info-row">
+            <span class="label">País Origen:</span>
+            <span class="value">{{transporte.paisOrigen}}</span>
+        </div>
+        {{/if}}
+        {{#if transporte.paisDestino}}
+        <div class="info-row">
+            <span class="label">País Destino:</span>
+            <span class="value">{{transporte.paisDestino}}</span>
+        </div>
+        {{/if}}
+        {{#if infoAdicional.numeroEmbarque}}
+        <div class="info-row">
+            <span class="label">No. Embarque:</span>
+            <span class="value">{{infoAdicional.numeroEmbarque}}</span>
+        </div>
+        {{/if}}
+        {{#if infoAdicional.puertoEmbarque}}
+        <div class="info-row">
+            <span class="label">Puerto Embarque:</span>
+            <span class="value">{{infoAdicional.puertoEmbarque}}</span>
+        </div>
+        {{/if}}
+        {{#if infoAdicional.totalCif}}
+        <div class="info-row">
+            <span class="label">Total CIF:</span>
+            <span class="value">RD$ {{formatMoney
+                infoAdicional.totalCif}}</span>
+        </div>
+        {{/if}}
         {{/if}}
 
         <div class="separator"></div>
 
-        <!-- ==================== ITEMS ==================== -->
+        <!-- ============================================================ -->
+        <!-- DETALLE DE ÍTEMS                                             -->
+        <!-- ============================================================ -->
+        <div class="section-title">Detalle de Bienes o Servicios</div>
         <table class="items">
             <thead>
                 <tr>
-                    <th style="width: 12mm;">Cant</th>
+                    <th style="width: 15mm;">Cant</th>
                     <th>Descripción</th>
                     <th class="num" style="width: 18mm;">Total</th>
                 </tr>
             </thead>
             <tbody>
                 {{#each lines}}
-                <tr class="item-separator">
-                    <td class="num">{{quantity}}{{#if unidadMedidaLabel}}
-                        {{unidadMedidaLabel}}{{/if}}</td>
+                <tr>
+                    <td class="num">
+                        {{quantity}}
+                        {{#if unidadMedidaLabel}}<br><span
+                            class="item-extra">{{unidadMedidaLabel}}</span>{{/if}}
+                    </td>
                     <td>
-                        <span class="item-desc">{{itemName}}</span>
+                        <span class="item-name">{{itemName}}</span>
                         {{#if hasDescription}}
-                        <span class="item-description">{{description}}</span>
+                        <span class="item-detail">{{description}}</span>
                         {{/if}}
-                        <span class="item-code">x RD$ {{formatMoney
-                            unitPrice}}{{#if hasDiscount}} (Desc: RD$
-                            {{formatMoney discount}}){{/if}}</span>
+                        {{#if itemCode}}
+                        <span class="item-detail">Código: {{itemCode}}</span>
+                        {{/if}}
+                        <span
+                            class="indicador-tag">{{indicadorFacturacionLabel}}</span>
+                        {{#if gradosAlcohol}}
+                        <span class="item-extra">Grados:
+                            {{gradosAlcohol}}%</span>
+                        {{/if}}
+                        {{#if precioUnitarioReferencia}}
+                        <span class="item-extra">P. Ref: RD$ {{formatMoney
+                            precioUnitarioReferencia}}</span>
+                        {{/if}}
+                        <span class="item-extra">P. Unit: RD$ {{formatMoney
+                            unitPrice}}</span>
+                        {{#if hasDiscount}}
+                        <span class="item-extra">Desc: -RD$ {{formatMoney
+                            discount}}</span>
+                        {{/if}}
                         {{#if hasRecargo}}
-                        <span class="item-recargo">+ Recargo: RD$ {{formatMoney
+                        <span class="item-extra">Rec: +RD$ {{formatMoney
                             recargo}}</span>
                         {{/if}}
                     </td>
@@ -368,36 +507,72 @@
             </tbody>
         </table>
 
+        <!-- ============================================================ -->
+        <!-- DESCUENTOS / RECARGOS GLOBALES                                -->
+        <!-- ============================================================ -->
+        {{#if hasDescuentos}}
+        <div class="separator"></div>
+        <div class="section-title">Descuentos o Recargos</div>
+        <table class="descuentos">
+            <thead>
+                <tr>
+                    <th style="width: 5mm;">#</th>
+                    <th>Descripción</th>
+                    <th class="num" style="width: 15mm;">Valor</th>
+                    <th class="num" style="width: 18mm;">Monto</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#each descuentosORecargos}}
+                <tr>
+                    <td>{{numeroLinea}}</td>
+                    <td>{{descripcion}} ({{tipoAjuste}})</td>
+                    <td class="num">{{#if
+                        valor}}{{valor}}{{tipoValor}}{{else}}{{tipoValor}}{{/if}}</td>
+                    <td class="num">{{formatMoney monto}}</td>
+                </tr>
+                {{/each}}
+            </tbody>
+        </table>
+        {{/if}}
+
         <div class="separator"></div>
 
-        <!-- ==================== TOTALES ==================== -->
+        <!-- ============================================================ -->
+        <!-- TOTALES                                                      -->
+        <!-- ============================================================ -->
         <div class="totales">
             <div class="totales-row">
-                <span class="label">Subtotal:</span>
-                <span class="value">RD$ {{formatMoney subtotal}}</span>
+                <span class="label">Monto Gravado:</span>
+                <span class="value">RD$ {{formatMoney montoGravadoTotal}}</span>
             </div>
             {{#if exemptAmount}}
             <div class="totales-row">
-                <span class="label">Exento:</span>
+                <span class="label">Monto Exento:</span>
                 <span class="value">RD$ {{formatMoney exemptAmount}}</span>
             </div>
             {{/if}}
-            {{#if itbis}}
             <div class="totales-row">
-                <span class="label">ITBIS:</span>
+                <span class="label">Total ITBIS:</span>
                 <span class="value">RD$ {{formatMoney itbis}}</span>
+            </div>
+            {{#if montoImpuestoAdicional}}
+            <div class="totales-row">
+                <span class="label">Impuesto Adicional:</span>
+                <span class="value">RD$ {{formatMoney
+                    montoImpuestoAdicional}}</span>
             </div>
             {{/if}}
             {{#if totalItbisRetenido}}
             <div class="totales-row">
-                <span class="label">ITBIS Ret:</span>
+                <span class="label">ITBIS Retenido:</span>
                 <span class="value">- RD$ {{formatMoney
                     totalItbisRetenido}}</span>
             </div>
             {{/if}}
             {{#if totalIsrRetencion}}
             <div class="totales-row">
-                <span class="label">ISR Ret:</span>
+                <span class="label">ISR Retención:</span>
                 <span class="value">- RD$ {{formatMoney
                     totalIsrRetencion}}</span>
             </div>
@@ -405,45 +580,55 @@
             {{#if hasTotalRecargos}}
             <div class="totales-row">
                 <span class="label">Recargos:</span>
-                <span class="value recargos">+ RD$ {{formatMoney
-                    totalRecargos}}</span>
+                <span class="value">+ RD$ {{formatMoney totalRecargos}}</span>
             </div>
             {{/if}}
             <div class="totales-row total-final">
-                <span class="label">TOTAL:</span>
+                <span class="label">MONTO TOTAL:</span>
                 <span class="value">RD$ {{formatMoney total}}</span>
             </div>
         </div>
 
         <div class="separator"></div>
 
-        <!-- ==================== QR + SEGURIDAD ==================== -->
+        <!-- ============================================================ -->
+        <!-- QR + CÓDIGO SEGURIDAD + FECHA FIRMA DIGITAL                  -->
+        <!-- DGII: QR abajo izquierda, mín 22x22mm + código debajo        -->
+        <!-- ============================================================ -->
         <div class="qr-section">
-            {{#if hasQR}}
-            <img src="{{qrDataUrl}}" alt="QR DGII">
-            {{else}}
-            <div class="draft-watermark-ticket">BORRADOR — SIN VALIDEZ
-                FISCAL</div>
-            {{/if}}
-            {{#if securityCode}}
-            <div class="security-code">{{securityCode}}</div>
-            {{/if}}
+            <div class="qr-block">
+                {{#if hasQR}}
+                <img src="{{qrDataUrl}}" alt="Código QR DGII">
+                <div class="security-code">{{securityCode}}</div>
+                <div class="qr-legend">Código de Seguridad</div>
+                {{else}}
+                <div class="draft-watermark">BORRADOR<br>SIN VALIDEZ
+                    FISCAL</div>
+                {{/if}}
+            </div>
+            <div class="firma-block">
+                {{#if fechaHoraFirmaLabel}}
+                <div class="fecha-firma">
+                    <strong>Fecha y Hora de Firma:</strong><br>
+                    {{fechaHoraFirmaLabel}}
+                </div>
+                {{/if}}
+                <div class="legal-note">
+                    <strong>Consulte la validez de este documento
+                        en:</strong><br>
+                    https://dgii.gov.do
+                </div>
+                <div class="legal-note">
+                    Este documento es una <strong>representación
+                        gráfica</strong> de un
+                    Comprobante Fiscal Electrónico (e-CF) emitido conforme a la
+                    normativa de la DGII. La validez fiscal está sujeta a la
+                    verificación en línea del código QR.
+                </div>
+            </div>
         </div>
 
-        <div class="legal-note">
-            Consulte la validez de este documento en:<br>
-            https://dgii.gov.do
-        </div>
-
-        <div class="legal-note" style="margin-top: 1.5mm;">
-            Este documento es una <strong>representación gráfica</strong> de un
-            Comprobante Fiscal Electrónico (e-CF) emitido conforme a la
-            normativa de la DGII.
-        </div>
-
-        <div class="thanks">
-            ¡Gracias por su compra!
-        </div>
+        <div class="thanks">¡Gracias por su compra!</div>
 
     </body>
 </html>

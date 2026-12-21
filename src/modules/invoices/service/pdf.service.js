@@ -10,7 +10,10 @@ const {
     InvoiceLine,
     InvoiceSubtotal,
     InvoiceDiscountCharge,
-    CompanyLogo
+    CompanyLogo,
+    Province,
+    Municipality,
+    Sequence
 } = require('../../../models');
 const { AppError } = require('../../../shared/middlewares/error.middleware');
 
@@ -40,14 +43,32 @@ async function getMyInvoicePDF(companyId, invoiceId, format = 'a4') {
             {
                 model: Company,
                 as: 'company',
-                attributes: ['id', 'rnc', 'name', 'tradeName', 'email', 'phone', 'address', 'economicActivity'],
-                include: [{
-                    model: CompanyLogo,
-                    as: 'logos',
-                    where: { purpose: 'invoice' },
-                    required: false,
-                    attributes: ['id', 'purpose', 'secureUrl', 'format', 'width', 'height']
-                }]
+                attributes: [
+                    'id', 'rnc', 'name', 'tradeName', 'email', 'phone',
+                    'address', 'economicActivity', 'sucursal',
+                    'provinceDgiiCode', 'municipalityDgiiCode'
+                ],
+                include: [
+                    {
+                        model: CompanyLogo,
+                        as: 'logos',
+                        where: { purpose: 'invoice' },
+                        required: false,
+                        attributes: ['id', 'purpose', 'secureUrl', 'format', 'width', 'height']
+                    },
+                    {
+                        model: Province,
+                        as: 'province',
+                        required: false,
+                        attributes: ['dgiiCode', 'name']
+                    },
+                    {
+                        model: Municipality,
+                        as: 'municipality',
+                        required: false,
+                        attributes: ['dgiiCode', 'name']
+                    }
+                ]
             },
             {
                 model: InvoiceSubtotal,
@@ -60,12 +81,27 @@ async function getMyInvoicePDF(companyId, invoiceId, format = 'a4') {
                 as: 'descuentosORecargos',
                 separate: true,
                 order: [['numeroLinea', 'ASC']]
+            },
+            {
+                model: Sequence,
+                as: 'sequence',
+                required: false,
+                attributes: ['id', 'type', 'prefix', 'startNumber', 'endNumber', 'currentNumber', 'expiresAt', 'isActive']
             }
         ]
     });
 
     if (!invoice) {
         throw new AppError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+    }
+
+    // ⚠️ NUEVO: Solo se puede generar PDF si la factura está firmada.
+    if (!invoice.xmlSigned) {
+        throw new AppError(
+            'Cannot generate PDF: invoice is not signed. Sign it first via POST /api/invoices/me/:id/sign',
+            409,
+            'INVOICE_NOT_SIGNED'
+        );
     }
 
     // 3. Intentar leer del caché
@@ -81,7 +117,8 @@ async function getMyInvoicePDF(companyId, invoiceId, format = 'a4') {
             invoice,
             invoice.lines,
             invoice.company,
-            normalizedFormat
+            normalizedFormat,
+            invoice.sequence || null
         );
 
         // 5. Guardar en disco (fire-and-forget)

@@ -232,7 +232,8 @@ const Invoice = sequelize.define('Invoice', {
         allowNull: true,
         field: 'numero_pedido_interno',
         validate: {
-            len: { args: [0, 20], msg: 'numeroPedidoInterno cannot exceed 20 characters' }
+            len: { args: [0, 20], msg: 'numeroPedidoInterno cannot exceed 20 characters' },
+            is: { args: [/^\d*$/], msg: 'numeroPedidoInterno must be numeric (digits only)' }  // 🆕
         }
     },
     zonaVenta: {

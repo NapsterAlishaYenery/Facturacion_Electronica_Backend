@@ -5,9 +5,10 @@
 // ============================================================
 
 const { runRules } = require('../common/rule-runner');
-
 const { issuedAtRule } = require('../rules/issued-at.rule');
 const { itemsLineCoherenceRule } = require('../rules/items-line-coherence.rule');
+const { indicadorMontoGravadoItbisIncluidoRule, indicadorMontoGravadoRequiredRule } = require('../rules/indicadorMontoGravado-itbisIncluido.rule');
+const { itemsDiscountCoherenceRule } = require('../rules/items-discount-coherence.rule');
 const { notaCreditoFechasRule } = require('../rules/nota-credito-fechas.rule');
 const { compradorPorTipoRule } = require('../rules/comprador-por-tipo.rule');
 const { tipo43SinCompradorRule } = require('../rules/tipo-43-sin-comprador.rule');
@@ -29,17 +30,22 @@ const { dt33NumeroLineaRule } = require('../rules/dt33-numerolinea.rule');
 const { dt33TiposProhibidosRule } = require('../rules/dt33-tipos-prohibidos.rule');
 const { dt33Norma1007Rule } = require('../rules/dt33-norma1007.rule');
 const { dt33TipoValorRule } = require('../rules/dt33-tipovalor.rule');
+const { notaModificacionMontoRule } = require('../rules/nota-modificacion-monto.rule');
 
 // ⚠️ ORDEN = orden de bloques del .custom() original de create.
 const CREATE_RULES = [
     issuedAtRule,                 // bloque 1
     itemsLineCoherenceRule,       // bloque 2 (2.a + 2.c + 2.d + 2.e + 2.f + 2.g)
+    indicadorMontoGravadoRequiredRule,
+    indicadorMontoGravadoItbisIncluidoRule, // 🆕 bloque 2.5
+    itemsDiscountCoherenceRule,                      // 4 🆕 AQUÍ
     notaCreditoFechasRule,        // bloque 3
     compradorPorTipoRule,         // bloque 4
     tipo43SinCompradorRule,       // bloque 5
     tipo46y47ExtranjeroRule,      // bloque 6
     // bloque 7 está comentado en el original (no-op)
     dt35CodigosRule,              // DT35 bloques 1+2+3+4
+    notaModificacionMontoRule,    // 🆕 code 2 = 0, code 3 > 0
     dt35NcfFormatoRule,           // DT35 bloque 6 (incluye console.log)
     dt35Codigo5Rule,              // DT35 bloque 7
     retencionPorTipoRule,         // DT31 bloques 8+9

@@ -4,7 +4,7 @@ function dt35CodigosRule(value, helpers) {
     const CODIGOS_PERMITIDOS_POR_TIPO = {
         '31': [4, 5],
         '32': [4],
-        '33': [1, 2, 3, 4],
+        '33': [2, 3, 4],
         '34': [1, 2, 3, 4],
         '41': [4],
         '43': [4],
@@ -27,7 +27,8 @@ function dt35CodigosRule(value, helpers) {
         if (!permitidos.includes(code)) {
             return helpers.error('any.custom', {
                 message: `Tipo ${value.type}: CodigoModificacion=${code} no permitido. Valores permitidos: [${permitidos.join(', ')}]. ` +
-                    `Recuerda: 1, 2, 3 solo aplican a Notas (33/34); 5 solo aplica a FC Fiscal (31).`
+                    `Recuerda: código 1 (Anulación total) solo aplica a Nota de Crédito (34); ` +
+                    `código 5 (Referencia FC) solo aplica a Factura de Crédito Fiscal (31).`
             });
         }
     }

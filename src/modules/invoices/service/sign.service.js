@@ -107,7 +107,7 @@ async function signMyInvoice(companyId, invoiceId, reqUser, reqInfo = {}) {
         }
     }
 
-    // 5. Guardar en disco (fire-and-forget)
+    // 5. Guardar en disco (sobrescribe si existía)
     try {
         const { saveSignedXMLToDisk } = require('../../documents/storage/xml-storage');
         saveSignedXMLToDisk(invoice, xmlSigned).catch(err => {
@@ -116,7 +116,6 @@ async function signMyInvoice(companyId, invoiceId, reqUser, reqInfo = {}) {
     } catch (err) {
         console.error('[signMyInvoice] Disk storage module error:', err.message);
     }
-
     // 6. Audit log
     try {
         await AuditLog.create({

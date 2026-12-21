@@ -191,7 +191,6 @@ async function createMyInvoice(companyId, data, reqUser, reqInfo = {}) {
             return {
                 lineNumber: index + 1,
                 itemCode: item.itemCode || null,
-                description: item.description,
                 ...totals,
                 retencion: item.retencion || null
             };
@@ -199,6 +198,44 @@ async function createMyInvoice(companyId, data, reqUser, reqInfo = {}) {
 
         // 4.4. Totales PRELIMINARES
         const invoiceTotalsPrelim = calculateInvoiceTotals(calculatedLines);
+
+        // 🆕 Validar CodigoModificacion=1 (Anulación total) contra original
+        if (isNota && Number(modificationCode) === 1) {
+            if (!originalInvoice) {
+                throw new AppError(
+                    'CodigoModificacion=1 (Anulación total) requiere que el NCF modificado exista en el sistema.',
+                    409,
+                    'ANULACION_ORIGINAL_NOT_FOUND'
+                );
+            }
+            const originalTotal = Number(originalInvoice.total);
+            const sentTotal = Number(invoiceTotalsPrelim.total);
+            if (Math.abs(sentTotal - originalTotal) > 0.01) {
+                throw new AppError(
+                    `CodigoModificacion=1 (Anulación total) requiere que la suma de items sea igual al total del original (${originalTotal.toFixed(2)}). ` +
+                    `Suma actual: ${sentTotal.toFixed(2)}. Diferencia: ${Math.abs(sentTotal - originalTotal).toFixed(2)}. ` +
+                    `Si es anulación parcial, usa CodigoModificacion=3.`,
+                    409,
+                    'ANULACION_TOTAL_MISMATCH'
+                );
+            }
+        }
+
+        // 🆕 Validar que Nota de Crédito (34) con CodigoModificacion=3 no exceda el monto del original
+        if (type === '34' && Number(modificationCode) === 3 && originalInvoice) {
+            const originalTotal = Number(originalInvoice.total);
+            const notaCreditoTotal = Number(invoiceTotalsPrelim.total);
+
+            if (notaCreditoTotal > originalTotal) {
+                throw new AppError(
+                    `El monto de la Nota de Crédito (${notaCreditoTotal.toFixed(2)}) no puede ser mayor al monto de la factura original (${originalTotal.toFixed(2)}). ` +
+                    `Diferencia: ${(notaCreditoTotal - originalTotal).toFixed(2)}. ` +
+                    `Si necesitas aumentar el monto, debes emitir una Nota de Débito (tipo 33).`,
+                    409,
+                    'NOTA_CREDITO_EXCEDE_MONTO_ORIGINAL'
+                );
+            }
+        }
 
         // DT31 — Retenciones (41, 47)
         let finalTotalItbisRetenido = null;
@@ -466,6 +503,7 @@ async function createMyInvoice(companyId, data, reqUser, reqInfo = {}) {
                 unitPrice: line.unitPrice,
                 discount: line.discount,
                 itbisRate: line.itbisRate,
+                itbisIncluido: line.itbisIncluido,    // ← AGREGAR
                 itbisAmount: line.itbisAmount,
                 indicadorFacturacion: line.indicadorFacturacion,
                 total: line.total,
@@ -546,6 +584,53 @@ async function createMyInvoice(companyId, data, reqUser, reqInfo = {}) {
             await generateAndSaveRFCE(invoice.id, '000000', t);
         } catch (rfceErr) {
             console.error('[createMyInvoice] RFCE generation failed:', rfceErr.message);
+        }
+
+        // 4.8.7. Firmar e-CF + RFCE automáticamente
+        try {
+            const { signInvoiceXml } = require('../../documents/sign');
+            const { RfceDocument } = require('../../../models');
+
+            // Recargar invoice con xmlContent generado
+            const invoiceToSign = await Invoice.findByPk(invoice.id, { transaction: t });
+
+            if (invoiceToSign.xmlContent) {
+                // Firmar e-CF
+                const signed = await signInvoiceXml(invoiceToSign.xmlContent, company);
+
+                await invoiceToSign.update({
+                    xmlSigned: signed.xmlSigned,
+                    status: 'signed'
+                }, { transaction: t });
+
+                // Firmar RFCE si existe (solo tipo 32 < 250K)
+                const rfce = await RfceDocument.findOne({
+                    where: { invoiceId: invoice.id },
+                    transaction: t
+                });
+
+                if (rfce && rfce.xmlContent) {
+                    // Regenerar RFCE con el securityCode real del e-CF
+                    const { generateAndSaveRFCE } = require('../../documents/xml/xml-integrator');
+                    const rfceUpdated = await generateAndSaveRFCE(invoice.id, signed.securityCode, t);
+
+                    if (rfceUpdated && rfceUpdated.xmlContent) {
+                        // Firmar RFCE
+                        const rfceSigned = await signInvoiceXml(rfceUpdated.xmlContent, company);
+                        await rfceUpdated.update({
+                            xmlSigned: rfceSigned.xmlSigned,
+                            codigoSeguridad: signed.securityCode,
+                            status: 'signed'
+                        }, { transaction: t });
+                    }
+                }
+
+                console.log(`[createMyInvoice] Invoice ${invoice.ncf} signed. SecurityCode: ${signed.securityCode}`);
+            }
+        } catch (signErr) {
+            console.error('[createMyInvoice] Signing failed:', signErr.message);
+            // No lanzamos error: la factura queda en 'draft' con xmlContent.
+            // El usuario puede reintentar con POST /me/:id/sign.
         }
 
         // 4.9. Incrementar contador (excepto system owner)
@@ -632,22 +717,22 @@ async function createMyInvoice(companyId, data, reqUser, reqInfo = {}) {
         ]
     });
 
-    // 6. Guardar XML en disco (fire-and-forget)
-    if (fullInvoice.xmlContent) {
-        const { saveXMLToDisk } = require('../../documents/storage/xml-storage');
-        saveXMLToDisk(fullInvoice, fullInvoice.xmlContent).catch(err => {
-            console.error('[createMyInvoice] saveXMLToDisk failed:', err.message);
+    // 6. Guardar XML FIRMADO en disco (fire-and-forget)
+    if (fullInvoice.xmlSigned) {
+        const { saveSignedXMLToDisk } = require('../../documents/storage/xml-storage');
+        saveSignedXMLToDisk(fullInvoice, fullInvoice.xmlSigned, company.rnc).catch(err => {
+            console.error('[createMyInvoice] saveSignedXMLToDisk (e-CF) failed:', err.message);
         });
     }
 
-    // 6.1. DT39 — Guardar RFCE en disco si aplica
-    if (fullInvoice.rfce && fullInvoice.rfce.xmlContent) {
-        const { saveXMLToDisk } = require('../../documents/storage/xml-storage');
-        saveXMLToDisk(
+    // 6.1. DT39 — Guardar RFCE FIRMADO en disco si aplica
+    if (fullInvoice.rfce && fullInvoice.rfce.xmlSigned) {
+        const { saveSignedXMLToDisk } = require('../../documents/storage/xml-storage');
+        saveSignedXMLToDisk(
             { ...fullInvoice.toJSON(), ncf: `${fullInvoice.ncf}-RFCE` },
-            fullInvoice.rfce.xmlContent
+            fullInvoice.rfce.xmlSigned
         ).catch(err => {
-            console.error('[createMyInvoice] saveXMLToDisk (RFCE) failed:', err.message);
+            console.error('[createMyInvoice] saveSignedXMLToDisk (RFCE) failed:', err.message);
         });
     }
 

@@ -80,6 +80,36 @@ router.post(
     invoicesController.signMyInvoice
 );
 
+// Enviar e-CF (o RFCE si es tipo 32 < 250K) a DGII
+router.post(
+    '/me/:id/send',
+    authMiddleware,
+    roleMiddleware('company_admin'),
+    writeLimiter,
+    validate(invoiceIdParamsSchema, 'params'),
+    invoicesController.sendMyInvoice
+);
+
+// Enviar RFCE explícitamente (aunque el e-CF no se haya enviado)
+router.post(
+    '/me/:id/send-rfce',
+    authMiddleware,
+    roleMiddleware('company_admin'),
+    writeLimiter,
+    validate(invoiceIdParamsSchema, 'params'),
+    invoicesController.sendMyInvoiceRfce
+);
+
+// Consultar estado en DGII (trackId → accepted/rejected/in_process)
+router.get(
+    '/me/:id/dgii-status',
+    authMiddleware,
+    roleMiddleware('company_admin'),
+    readLimiter,
+    validate(invoiceIdParamsSchema, 'params'),
+    invoicesController.getMyInvoiceDgiiStatus
+);
+
 
 // GET /api/invoices/me/:id/pdf?format=a4|ticket|half — Descargar PDF
 router.get('/me/:id/pdf',

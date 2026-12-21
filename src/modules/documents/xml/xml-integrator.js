@@ -78,6 +78,30 @@ function toDateOrNull(value) {
 }
 
 /**
+ * Para fechas "sin hora" (fechaEntrega, fechaOrdenCompra, fechaElaboracion,
+ * fechaVencimientoItem, modifiedNcfDate, fechaLimitePago, fechaDesde,
+ * fechaHasta), Sequelize las devuelve como Date UTC a medianoche.
+ * Si las formateamos en RD (UTC-4), se corren un día hacia atrás.
+ *
+ * Solución: anclar al MEDIODÍA UTC del mismo día. En RD son las 08:00
+ * del mismo día → Intl.DateTimeFormat extrae el día correcto.
+ *
+ * Para fechas CON hora (issuedAt, signedAt), no usar esto: se respeta
+ * la hora real y se formatea en RD como debe ser.
+ */
+function toDgiiDate(value) {
+    if (!value) return null;
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return null;
+    return new Date(Date.UTC(
+        d.getUTCFullYear(),
+        d.getUTCMonth(),
+        d.getUTCDate(),
+        12, 0, 0
+    ));
+}
+
+/**
  * Normaliza un JSONB de formas de pago al formato que el generator espera:
  * [{ formaPago: 1, montoPago: 100.00 }, ...]
  */
@@ -275,8 +299,8 @@ function buildInvoiceDataForXML(invoice, lines, company, sequence = null) {
             precioUnitarioReferencia: toNumberOrNull(line.precioUnitarioReferencia),
 
             // Fechas
-            fechaElaboracion: line.fechaElaboracion || null,
-            fechaVencimientoItem: line.fechaVencimientoItem || null,
+            fechaElaboracion: toDgiiDate(line.fechaElaboracion),
+            fechaVencimientoItem: toDgiiDate(line.fechaVencimientoItem),
 
             // TablaCodigosItem adicionales (DT31)
             additionalCodes: Array.isArray(line.additionalCodes) ? line.additionalCodes : [],
@@ -379,14 +403,14 @@ function buildInvoiceDataForXML(invoice, lines, company, sequence = null) {
 
         tipoIngresos: inv.tipoIngresos || '01',
         tipoPago: toNumberOrNull(inv.tipoPago),
-        fechaLimitePago: toDateOrNull(inv.fechaLimitePago),
+        fechaLimitePago: toDgiiDate(inv.fechaLimitePago),
         terminoPago: inv.terminoPago || null,
         formasPago: normalizeFormasPago(inv.formasPago),
         tipoCuentaPago: inv.tipoCuentaPago || null,
         numeroCuentaPago: inv.numeroCuentaPago || null,
         bancoPago: inv.bancoPago || null,
-        fechaDesde: toDateOrNull(inv.fechaDesde),
-        fechaHasta: toDateOrNull(inv.fechaHasta),
+        fechaDesde: toDgiiDate(inv.fechaDesde),
+        fechaHasta: toDgiiDate(inv.fechaHasta),
         totalPaginas,
         paginas,
 
@@ -424,11 +448,11 @@ function buildInvoiceDataForXML(invoice, lines, company, sequence = null) {
         municipioComprador: inv.municipioComprador || null,
         provinciaComprador: inv.provinciaComprador || null,
 
-        fechaEntrega: toDateOrNull(inv.fechaEntrega),
+        fechaEntrega: toDgiiDate(inv.fechaEntrega),
         contactoEntrega: inv.contactoEntrega || null,
         direccionEntrega: inv.direccionEntrega || null,
         telefonoAdicional: inv.telefonoAdicional || null,
-        fechaOrdenCompra: toDateOrNull(inv.fechaOrdenCompra),
+        fechaOrdenCompra: toDgiiDate(inv.fechaOrdenCompra),
         numeroOrdenCompra: inv.numeroOrdenCompra || null,
         codigoInternoComprador: inv.codigoInternoComprador || null,
         responsablePago: inv.responsablePago || null,
@@ -503,7 +527,7 @@ function buildInvoiceDataForXML(invoice, lines, company, sequence = null) {
         // ============ Informaciones adicionales ============
         informacionesAdicionales: hasInfoAdicional
             ? {
-                fechaEmbarque: toDateOrNull(inv.infoFechaEmbarque),
+                fechaEmbarque: toDgiiDate(inv.infoFechaEmbarque),
                 numeroEmbarque: inv.infoNumeroEmbarque || null,
                 numeroContenedor: inv.infoNumeroContenedor || null,
                 numeroReferencia: inv.infoNumeroReferencia || null,
@@ -535,7 +559,7 @@ function buildInvoiceDataForXML(invoice, lines, company, sequence = null) {
         // ============ Notas 33/34 ============
         modifiedNcf: inv.modifiedNcf || null,
         modifiedNcfIssuerRnc: inv.modifiedNcfIssuerRnc || null,
-        modifiedNcfDate: toDateOrNull(inv.modifiedNcfDate),
+        modifiedNcfDate: toDgiiDate(inv.modifiedNcfDate),
         modificationCode: toNumberOrNull(inv.modificationCode),
         modificationReason: inv.modificationReason || null,
 

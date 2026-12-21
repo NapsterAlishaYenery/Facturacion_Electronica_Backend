@@ -18,18 +18,28 @@ function formatPhone(phone) {
     return `${last10.slice(0, 3)}-${last10.slice(3, 6)}-${last10.slice(6)}`;
 }
 
+// function fmtDate(date) {
+//     if (!date) return '';
+//     const d = new Date(date);
+//     // Formatear en zona RD, NO en UTC
+//     const parts = new Intl.DateTimeFormat('en-CA', {
+//         timeZone: 'America/Santo_Domingo',
+//         year: 'numeric',
+//         month: '2-digit',
+//         day: '2-digit'
+//     }).formatToParts(d);
+//     const get = (t) => parts.find(p => p.type === t)?.value || '00';
+//     return `${get('day')}-${get('month')}-${get('year')}`;
+// }
+
+// SIEMPRE usar UTC para no perder un día verificar que los demas datos conceuerde
 function fmtDate(date) {
     if (!date) return '';
     const d = new Date(date);
-    // Formatear en zona RD, NO en UTC
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Santo_Domingo',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).formatToParts(d);
-    const get = (t) => parts.find(p => p.type === t)?.value || '00';
-    return `${get('day')}-${get('month')}-${get('year')}`;
+    const dia = String(d.getUTCDate()).padStart(2, '0');
+    const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const anio = d.getUTCFullYear();
+    return `${dia}-${mes}-${anio}`;
 }
 
 function fmtDateTime(date) {
@@ -1868,6 +1878,8 @@ function clearXSDCache() {
 module.exports = {
     escapeXMLSpecialChars,
     removeEmptyTags,
+    fmtDate,
+    fmtDateTime,
     buildQRCodeData,
     extractSecurityCode,
     generateECF32,

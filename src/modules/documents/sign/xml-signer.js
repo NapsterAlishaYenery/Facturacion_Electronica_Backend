@@ -81,37 +81,31 @@ function signXml(xmlString, { privateKeyPem, certificatePem }) {
         );
     }
 
-    // Detectar raíz: ECF o RFCE
-    const rootMatch = xmlString.match(/<([A-Za-z][A-Za-z0-9]*)[\s>]/);
-    if (!rootMatch) {
-        throw new AppError('signXml: cannot detect root element', 500, 'INVALID_XML_STRUCTURE');
-    }
-    const rootName = rootMatch[1];
+    // Limpiar declaración XML
+    const xmlClean = xmlString.replace(/<\?xml[^>]*\?>\s*/, '');
 
     const sig = new SignedXml({
         privateKey: privateKeyPem,
         publicCert: certificatePem,
         signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
         canonicalizationAlgorithm: 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
-        idMode: 'off'  // ⚠️ CRÍTICO: evita que xml-crypto agregue Id="_0" al ECF
+        idMode: 'off' // Evita que agregue Id="_0" al root
     });
 
+    // ⚠️ CLAVE: Usar xpath: '/*' en lugar de uri: '' + isEmptyUri
+    // Esto apunta explícitamente al elemento raíz y evita el error de XPath
     sig.addReference({
-        xpath: `/*[local-name(.)="${rootName}"]`,   // ← /* en lugar de //*
+        xpath: '/*',  // <-- Apunta al root del documento
         digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
-        uri: '',                                     // ← URI="" (forzado)
         transforms: [
             'http://www.w3.org/2000/09/xmldsig#enveloped-signature'
-        ]
+        ],
+        isEmptyUri: true   // ✅ Clave: genera URI="" y evita la inyección de Id
+        // ❌ Eliminar completamente xpath
     });
 
     try {
-        sig.computeSignature(xmlString, {
-            location: {
-                reference: `//*[local-name(.)="${rootName}"]`,
-                action: 'append'
-            }
-        });
+        sig.computeSignature(xmlClean);
     } catch (err) {
         throw new AppError(
             `Failed to sign XML: ${err.message}`,
@@ -120,19 +114,27 @@ function signXml(xmlString, { privateKeyPem, certificatePem }) {
         );
     }
 
-    // ⚠️ xml-crypto@6: computeSignature() YA NO devuelve el string.
-    // Se obtiene con getSignedXml().
-    const signed = sig.getSignedXml();
+    // Obtener solo el bloque <Signature> e insertarlo manualmente
+    const signatureXml = sig.getSignatureXml();
+    const rootMatch = xmlClean.match(/<([A-Za-z][A-Za-z0-9]*)[\s>]/);
+    if (!rootMatch) {
+        throw new AppError('signXml: cannot detect root element', 500, 'INVALID_XML_STRUCTURE');
+    }
+    const rootName = rootMatch[1];
+    const closingTag = `</${rootName}>`;
+    const insertIndex = xmlClean.lastIndexOf(closingTag);
 
-    if (!signed || typeof signed !== 'string' || signed.length === 0) {
+    if (insertIndex === -1) {
         throw new AppError(
-            'xml-crypto returned empty signed XML',
+            `signXml: cannot locate closing </${rootName}>`,
             500,
-            'XML_SIGN_FAILED'
+            'INVALID_XML_STRUCTURE'
         );
     }
 
-    return signed;
+    return xmlClean.substring(0, insertIndex) +
+        signatureXml +
+        xmlClean.substring(insertIndex);
 }
 
 // ------------------------------------------------------------

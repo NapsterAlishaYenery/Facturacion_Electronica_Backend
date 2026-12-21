@@ -55,13 +55,45 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
         throw new AppError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
     }
 
-    // 2. Solo se puede editar si está en draft
-    if (invoice.status !== 'draft') {
+    // 2. Solo se puede editar si está en draft o signed
+    if (!['draft', 'signed'].includes(invoice.status)) {
         throw new AppError(
-            `Cannot edit invoice with status '${invoice.status}'. Only drafts can be edited.`,
+            `Cannot edit invoice with status '${invoice.status}'. Only drafts or signed invoices can be edited.`,
             409,
             'INVOICE_NOT_EDITABLE'
         );
+    }
+
+    // 2.1. Si estaba 'signed', revertir a 'draft' y limpiar firma
+    if (invoice.status === 'signed') {
+
+        // Borrar XML del disco (si existe)
+        try {
+            const { deleteXMLFromDisk } = require('../../documents/storage/xml-storage');
+            await deleteXMLFromDisk(invoice);
+        } catch (err) {
+            console.error('[updateMyInvoice] deleteXMLFromDisk failed:', err.message);
+        }
+
+        // 🆕 Borrar PDF cacheado del disco (si existe)
+        try {
+            const { deletePDFFromDisk } = require('../../documents/storage/pdf-storage');
+            // Borrar todos los formatos posibles
+            for (const fmt of ['a4', 'ticket', 'half']) {
+                await deletePDFFromDisk(invoice, fmt);
+            }
+        } catch (err) {
+            console.error('[updateMyInvoice] deletePDFFromDisk failed:', err.message);
+        }
+
+        // Resetear campos de firma y envío
+        await invoice.update({
+            status: 'draft',
+            xmlSigned: null,
+            trackId: null,
+            dgiiResponse: null,
+            sendAttempts: 0
+        });
     }
 
     // A) Retención por línea: solo 41/47, y obligatoria en ellos
@@ -162,11 +194,9 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
             });
 
         const finalTotal = finalItems.reduce((sum, it) => {
-            const base = (Number(it.quantity) * Number(it.unitPrice))
-                - Number(it.discount || 0)
-                + Number(it.recargo || 0);
-            const itbis = base * (Number(it.itbisRate ?? 18) / 100);
-            return sum + base + itbis;
+            const raw = typeof it.toJSON === 'function' ? it.toJSON() : it;
+            const line = calculateLineTotals(raw);
+            return sum + line.total;
         }, 0);
 
         const finalRnc = updates.receiverRnc !== undefined
@@ -191,6 +221,68 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
                     409,
                     'DGII_250K_NAME_REQUIRED'
                 );
+            }
+        }
+    }
+
+    // C) DT31 — Coherencia indicadorMontoGravado ↔ itbisIncluido (caso parcial)
+    // Cubre: solo cambia indicadorMontoGravado (lee lines de BD)
+    //        solo cambian items (lee indicadorMontoGravado de BD)
+    //        ambos vienen (valida el payload directo, redundante con la rule de Joi)
+    if (updates.indicadorMontoGravado !== undefined || updates.items !== undefined) {
+        const indicadorFinal = updates.indicadorMontoGravado !== undefined
+            ? updates.indicadorMontoGravado
+            : invoice.indicadorMontoGravado;
+
+        if (indicadorFinal !== null && indicadorFinal !== undefined) {
+            const finalItems = updates.items !== undefined
+                ? updates.items
+                : await InvoiceLine.findAll({
+                    where: { invoiceId: invoice.id },
+                    order: [['lineNumber', 'ASC']]
+                });
+
+            const expectedRates = { 0: 0, 1: 18, 2: 16, 3: 0, 4: 0 };
+
+            for (let i = 0; i < finalItems.length; i++) {
+                const raw = typeof finalItems[i].toJSON === 'function'
+                    ? finalItems[i].toJSON()
+                    : finalItems[i];
+
+                // Resolver indicadorFacturacion (mismo criterio que itemsLineCoherenceUpdateRule)
+                let indFact = raw.indicadorFacturacion;
+                if (indFact === undefined || indFact === null) {
+                    if (raw.itbisRate === 18) indFact = 1;
+                    else if (raw.itbisRate === 16) indFact = 2;
+                    else if (raw.itbisRate === 0) indFact = 4;
+                    else indFact = 4;
+                }
+                indFact = Number(indFact);
+
+                const rate = expectedRates[indFact];
+                if (rate === 0 || rate === undefined) continue; // exento/0% gravado no aplica
+
+                const itbisIncluido = raw.itbisIncluido === true;
+                const indicador = Number(indicadorFinal);
+
+                if (indicador === 1 && !itbisIncluido) {
+                    throw new AppError(
+                        `Item ${i + 1}: indicadorMontoGravado=1 (ITBIS incluido en precio) requiere itbisIncluido=true. ` +
+                        `La línea tiene indicadorFacturacion=${indFact} (ITBIS ${rate}%) pero itbisIncluido=false. ` +
+                        `Actualiza las líneas o cambia indicadorMontoGravado a 0.`,
+                        409,
+                        'INDICADOR_MONTO_GRAVADO_MISMATCH'
+                    );
+                }
+                if (indicador === 0 && itbisIncluido) {
+                    throw new AppError(
+                        `Item ${i + 1}: indicadorMontoGravado=0 requiere itbisIncluido=false (default). ` +
+                        `La línea tiene indicadorFacturacion=${indFact} (ITBIS ${rate}%) pero itbisIncluido=true. ` +
+                        `Quita el flag o cambia indicadorMontoGravado a 1.`,
+                        409,
+                        'INDICADOR_MONTO_GRAVADO_MISMATCH'
+                    );
+                }
             }
         }
     }
@@ -324,14 +416,18 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
 
             const calculatedLinesFromDb = currentLines.map((l) => {
                 const raw = typeof l.toJSON === 'function' ? l.toJSON() : l;
-                return {
-                    lineNumber: Number(raw.lineNumber),
-                    itemCode: raw.itemCode,
+                const lineCalc = calculateLineTotals({
+                    quantity: raw.quantity,
+                    unitPrice: raw.unitPrice,
+                    discount: raw.discount,
+                    recargo: raw.recargo,
+                    itbisRate: raw.itbisRate,
+                    indicadorFacturacion: raw.indicadorFacturacion,
+                    itbisIncluido: raw.itbisIncluido,
                     itemName: raw.itemName,
                     description: raw.description,
                     indicadorBienoServicio: raw.indicadorBienoServicio,
                     unidadMedida: raw.unidadMedida,
-                    recargo: raw.recargo,
                     cantidadReferencia: raw.cantidadReferencia,
                     unidadReferencia: raw.unidadReferencia,
                     gradosAlcohol: raw.gradosAlcohol,
@@ -347,19 +443,12 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
                     pesoNetoMineria: raw.pesoNetoMineria,
                     tipoAfiliacion: raw.tipoAfiliacion,
                     liquidacion: raw.liquidacion,
-                    quantity: Number(raw.quantity),
-                    unitPrice: Number(raw.unitPrice),
-                    discount: Number(raw.discount || 0),
-                    itbisRate: Number(raw.itbisRate),
-                    itbisAmount: Number(raw.itbisAmount),
-                    indicadorFacturacion: Number(raw.indicadorFacturacion),
-                    lineBase: roundMoney(
-                        Number(raw.quantity) * Number(raw.unitPrice)
-                        - Number(raw.discount || 0)
-                        + Number(raw.recargo || 0)
-                    ),
-                    total: Number(raw.total),
                     subtotalId: raw.subtotalId
+                });
+                return {
+                    ...lineCalc,
+                    lineNumber: Number(raw.lineNumber),
+                    itemCode: raw.itemCode
                 };
             });
 
@@ -554,6 +643,7 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
                     unitPrice: line.unitPrice,
                     discount: line.discount,
                     itbisRate: line.itbisRate,
+                    itbisIncluido: line.itbisIncluido,
                     itbisAmount: line.itbisAmount,
                     indicadorFacturacion: line.indicadorFacturacion,
                     total: line.total,
@@ -714,20 +804,21 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
             if (currentLines.length > 0) {
                 const calculatedLines = currentLines.map(l => {
                     const raw = typeof l.toJSON === 'function' ? l.toJSON() : l;
+                    const lineCalc = calculateLineTotals({
+                        quantity: raw.quantity,
+                        unitPrice: raw.unitPrice,
+                        discount: raw.discount,
+                        recargo: raw.recargo,
+                        itbisRate: raw.itbisRate,
+                        indicadorFacturacion: raw.indicadorFacturacion,
+                        itbisIncluido: raw.itbisIncluido,
+                        precioOtraMoneda: raw.precioOtraMoneda,
+                        descuentoOtraMoneda: raw.descuentoOtraMoneda,
+                        recargoOtraMoneda: raw.recargoOtraMoneda,
+                        montoItemOtraMoneda: raw.montoItemOtraMoneda
+                    });
                     return {
-                        quantity: Number(raw.quantity),
-                        unitPrice: Number(raw.unitPrice),
-                        discount: Number(raw.discount || 0),
-                        recargo: Number(raw.recargo || 0),
-                        itbisRate: Number(raw.itbisRate),
-                        itbisAmount: Number(raw.itbisAmount),
-                        indicadorFacturacion: Number(raw.indicadorFacturacion),
-                        lineBase: roundMoney(
-                            Number(raw.quantity) * Number(raw.unitPrice)
-                            - Number(raw.discount || 0)
-                            + Number(raw.recargo || 0)
-                        ),
-                        total: Number(raw.total),
+                        ...lineCalc,
                         retencion: raw.retencionIndicador
                             ? { indicador: Number(raw.retencionIndicador), montoItbisRetenido: Number(raw.montoItbisRetenido || 0), montoIsrRetenido: Number(raw.montoIsrRetenido || 0) }
                             : null
@@ -772,20 +863,17 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
             if (currentLines.length > 0) {
                 const calculatedLines = currentLines.map(l => {
                     const raw = typeof l.toJSON === 'function' ? l.toJSON() : l;
+                    const lineCalc = calculateLineTotals({
+                        quantity: raw.quantity,
+                        unitPrice: raw.unitPrice,
+                        discount: raw.discount,
+                        recargo: raw.recargo,
+                        itbisRate: raw.itbisRate,
+                        indicadorFacturacion: raw.indicadorFacturacion,
+                        itbisIncluido: raw.itbisIncluido
+                    });
                     return {
-                        quantity: Number(raw.quantity),
-                        unitPrice: Number(raw.unitPrice),
-                        discount: Number(raw.discount || 0),
-                        recargo: Number(raw.recargo || 0),
-                        itbisRate: Number(raw.itbisRate),
-                        itbisAmount: Number(raw.itbisAmount),
-                        indicadorFacturacion: Number(raw.indicadorFacturacion),
-                        lineBase: roundMoney(
-                            Number(raw.quantity) * Number(raw.unitPrice)
-                            - Number(raw.discount || 0)
-                            + Number(raw.recargo || 0)
-                        ),
-                        total: Number(raw.total),
+                        ...lineCalc,
                         montoItbisRetenido: Number(raw.montoItbisRetenido || 0),
                         montoIsrRetenido: Number(raw.montoIsrRetenido || 0)
                     };
@@ -930,6 +1018,81 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
             updateData.modificationReason = updates.modificationReason || null;
         }
 
+        // 🆕 Validar CodigoModificacion=1 (Anulación total) contra original
+        // Se valida DESPUÉS de todos los cálculos de totales (items + descuentos)
+        // para usar el valor que se va a persistir (updateData.total o el actual).
+        // Cubre:
+        //   - Solo cambia modificationCode a 1 (sin items) → usa invoice.total
+        //   - Cambia items + modificationCode a 1 → usa updateData.total
+        //   - Items ya estaban en 1, solo se editan items → usa updateData.total
+        if (invoice.type === '33' || invoice.type === '34') {
+            const finalCode = updateData.modificationCode !== undefined
+                ? Number(updateData.modificationCode)
+                : Number(invoice.modificationCode);
+
+            if (finalCode === 1) {
+                const original = await Invoice.findOne({
+                    where: { ncf: invoice.modifiedNcf, companyId },
+                    transaction: t
+                });
+                if (!original) {
+                    throw new AppError(
+                        'CodigoModificacion=1 (Anulación total) requiere que el NCF modificado exista en el sistema.',
+                        409,
+                        'ANULACION_ORIGINAL_NOT_FOUND'
+                    );
+                }
+
+                const finalTotal = updateData.total !== undefined
+                    ? Number(updateData.total)
+                    : Number(invoice.total);
+                const originalTotal = Number(original.total);
+
+                if (Math.abs(finalTotal - originalTotal) > 0.01) {
+                    throw new AppError(
+                        `CodigoModificacion=1 (Anulación total) requiere que el monto total sea igual al del original (${originalTotal.toFixed(2)}). ` +
+                        `Monto actual: ${finalTotal.toFixed(2)}. Diferencia: ${Math.abs(finalTotal - originalTotal).toFixed(2)}. ` +
+                        `Si es anulación parcial, usa CodigoModificacion=3.`,
+                        409,
+                        'ANULACION_TOTAL_MISMATCH'
+                    );
+                }
+            }
+        }
+
+        // 🆕 Validar que Nota de Crédito (34) con CodigoModificacion=3 no exceda el monto del original
+        // Se valida DESPUÉS de todos los cálculos de totales (items + descuentos) para
+        // usar el valor que se va a persistir (updateData.total o el actual).
+        if (invoice.type === '34' && invoice.modifiedNcf) {
+            const finalCode = updateData.modificationCode !== undefined
+                ? Number(updateData.modificationCode)
+                : Number(invoice.modificationCode);
+
+            if (finalCode === 3) {
+                const original = await Invoice.findOne({
+                    where: { ncf: invoice.modifiedNcf, companyId },
+                    transaction: t
+                });
+
+                if (original) {
+                    const finalTotal = updateData.total !== undefined
+                        ? Number(updateData.total)
+                        : Number(invoice.total);
+                    const originalTotal = Number(original.total);
+
+                    if (finalTotal > originalTotal) {
+                        throw new AppError(
+                            `El monto de la Nota de Crédito (${finalTotal.toFixed(2)}) no puede ser mayor al monto de la factura original (${originalTotal.toFixed(2)}). ` +
+                            `Diferencia: ${(finalTotal - originalTotal).toFixed(2)}. ` +
+                            `Si necesitas aumentar el monto, debes emitir una Nota de Débito (tipo 33).`,
+                            409,
+                            'NOTA_CREDITO_EXCEDE_MONTO_ORIGINAL'
+                        );
+                    }
+                }
+            }
+        }
+
         // Si es 34 y cambia issuedAt, recalcular indicadorNotaCredito
         if (invoice.type === '34' && updates.issuedAt !== undefined) {
             const modDate = new Date(invoice.modifiedNcfDate);
@@ -983,7 +1146,7 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
         // 4.3. Actualizar la factura
         await invoice.update(updateData, { transaction: t });
 
-        // 4.3.5. Regenerar XML si sigue draft
+        // 4.3.5. Regenerar XML sin firmar (siempre, porque el invoice está en draft)
         if (invoice.status === 'draft') {
             try {
                 const { generateAndSaveInvoiceXML } = require('../../documents/xml/xml-integrator');
@@ -993,8 +1156,19 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
             }
         }
 
-        // 4.3.6. DT39 — RFCE según si sigue aplicando
-        if (invoice.status === 'draft' && invoice.type === '32') {
+        // 4.3.6. DT39 — RFCE: destruir el viejo (si existía) y regenerar si aplica
+        if (invoice.type === '32') {
+            // Primero, borrar el RFCE viejo (puede tener firma vieja)
+            try {
+                await RfceDocument.destroy({
+                    where: { invoiceId: invoice.id },
+                    transaction: t
+                });
+            } catch (err) {
+                console.error('[updateMyInvoice] RFCE destroy failed:', err.message);
+            }
+
+            // Regenerar solo si el nuevo total es < 250K
             const currentTotal = Number(invoice.total);
             if (currentTotal < 250000) {
                 try {
@@ -1002,15 +1176,6 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
                     await generateAndSaveRFCE(invoice.id, '000000', t);
                 } catch (rfceErr) {
                     console.error('[updateMyInvoice] RFCE regen failed:', rfceErr.message);
-                }
-            } else {
-                try {
-                    await RfceDocument.destroy({
-                        where: { invoiceId: invoice.id },
-                        transaction: t
-                    });
-                } catch (err) {
-                    console.error('[updateMyInvoice] RFCE cleanup failed:', err.message);
                 }
             }
         }
@@ -1084,13 +1249,13 @@ async function updateMyInvoice(companyId, invoiceId, updates, reqUser, reqInfo =
         ]
     });
 
-    // 6. Regenerar XML en disco si draft (fire-and-forget)
-    if (fullInvoice.status === 'draft' && fullInvoice.xmlContent) {
-        const { saveXMLToDisk } = require('../../documents/storage/xml-storage');
-        saveXMLToDisk(fullInvoice, fullInvoice.xmlContent).catch(err => {
-            console.error('[updateMyInvoice] saveXMLToDisk failed:', err.message);
-        });
-    }
+    // // 6. Regenerar XML en disco si draft (fire-and-forget)
+    // if (fullInvoice.status === 'draft' && fullInvoice.xmlContent) {
+    //     const { saveXMLToDisk } = require('../../documents/storage/xml-storage');
+    //     saveXMLToDisk(fullInvoice, fullInvoice.xmlContent).catch(err => {
+    //         console.error('[updateMyInvoice] saveXMLToDisk failed:', err.message);
+    //     });
+    // }
 
     return buildInvoiceResponse(fullInvoice, {
         lineCount: fullInvoice.lines.length,
