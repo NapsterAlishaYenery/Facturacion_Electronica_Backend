@@ -25,7 +25,7 @@ const InvoiceSubtotal = require('./invoiceSubtotal.model');
 const InvoiceDiscountCharge = require('./invoiceDiscountCharge.model');
 const RfceDocument = require('./RfceDocument');
 const InboundEcfDocument = require('./InboundEcfDocument');
-const DgiiToken = require('./DgiiToken');
+const DgiiToken = require('./dgiiToken');
 
 // ============================================================
 // Company (1) ─── (N) Subscription
