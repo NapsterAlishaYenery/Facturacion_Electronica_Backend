@@ -105,7 +105,7 @@ app.use(notFoundMiddleware);
 app.use(errorMiddleware);
 
 // Configurar puerto
-const port = process.env.PORT || 4001;
+const port = process.env.PORT || 4004;
 
 // Iniciar el server después de conectar a la base de datos
 async function startServer() {
