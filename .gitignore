@@ -95,9 +95,10 @@ Thumbs.db
 # BUILD Y DIST
 # ============================================================
 dist/
-build/
+/build/
 coverage/
 .nyc_output/
+!src/modules/invoices/service/build/
 
 # ============================================================
 # CACHÉ
