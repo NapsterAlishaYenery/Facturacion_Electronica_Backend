@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const controller = require('./fe-inbound.controller');
+const { feSeedLimiter, feInboundLimiter } = require('./fe-inbound.limiter');
 
 const rawXmlParser = express.raw({
     type: ['application/xml', 'text/xml', '*/*'],
@@ -8,12 +9,16 @@ const rawXmlParser = express.raw({
 });
 
 // Autenticación
-router.get('/autenticacion/api/semilla', controller.getSemilla);
-router.post('/autenticacion/api/validacioncertificado', rawXmlParser, controller.validarCertificado);
+router.get('/autenticacion/api/semilla', feSeedLimiter, controller.getSemilla);
+router.post('/autenticacion/api/validacioncertificado', 
+    feSeedLimiter,
+    rawXmlParser, 
+    controller.validarCertificado);
 
 // Recepción e-CF
 router.post(
     '/recepcion/api/ecf',
+    feInboundLimiter,
     controller.requireInboundAuth,
     rawXmlParser,
     controller.recibirEcf
@@ -22,6 +27,7 @@ router.post(
 // Aprobación Comercial
 router.post(
     '/aprobacioncomercial/api/ecf',
+    feInboundLimiter,
     controller.requireInboundAuth,
     rawXmlParser,
     controller.aprobacionComercial
