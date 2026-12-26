@@ -118,6 +118,7 @@ async function startServer() {
 
         // Arrancar jobs programados (respeta ENABLE_JOBS del .env)
         startScheduler();
+        require('./modules/fe-inbound/seed.store').startCleanup();
 
         app.listen(port, () => {
             console.log(`🚀 Server running on port ${port} - Facturación Electrónica Ready`);

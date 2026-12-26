@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ECF>
+    <Encabezado>
+        <IdDoc>
+            <TipoeCF>31</TipoeCF>
+            <eNCF>E310000000001</eNCF>
+            <FechaEmision>2026-12-26</FechaEmision>
+        </IdDoc>
+        <Emisor>
+            <RNCEmisor>02800918407</RNCEmisor>
+            <RazonSocialEmisor>ExpediNap</RazonSocialEmisor>
+        </Emisor>
+        <Comprador>
+            <RNCComprador>02800918407</RNCComprador>
+            <RazonSocialComprador>ExpediNap</RazonSocialComprador>
+        </Comprador>
+        <Totales>
+            <MontoTotal>1500.00</MontoTotal>
+        </Totales>
+    </Encabezado>
+</ECF>

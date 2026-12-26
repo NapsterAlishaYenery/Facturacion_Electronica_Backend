@@ -1,3 +1,4 @@
+// src/modules/fe-inbound/fe-inbound.limiter.js
 const rateLimit = require('express-rate-limit');
 
 const feSeedLimiter = rateLimit({
@@ -6,12 +7,6 @@ const feSeedLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => process.env.NODE_ENV === 'development',
-    handler: (req, res, next, options) => {
-        const err = new Error(options.message.error.message);
-        err.statusCode = 429;
-        err.code = 'FE_SEED_RATE_LIMIT';
-        next(err);
-    },
     message: {
         success: false,
         error: {

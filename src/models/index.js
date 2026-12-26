@@ -26,6 +26,7 @@ const InvoiceDiscountCharge = require('./invoiceDiscountCharge.model');
 const RfceDocument = require('./RfceDocument');
 const InboundEcfDocument = require('./InboundEcfDocument');
 const DgiiToken = require('./dgiiToken');
+const InboundSeed = require('./InboundSeed.model');
 
 // ============================================================
 // Company (1) ─── (N) Subscription
@@ -440,5 +441,6 @@ module.exports = {
     InvoiceDiscountCharge,
     RfceDocument,
     InboundEcfDocument,
-    DgiiToken
+    DgiiToken,
+    InboundSeed
 };
