@@ -637,22 +637,35 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
     }
 
     // 6. Cert ↔ RNCEmisor (SECURITY CHECK)
+    // 6. Cert ↔ RNCEmisor (SECURITY CHECK)
+    //    En testecf, DGII usa un cert genérico para el test (PEDRO PEREZ MARTINEZ)
+    //    que no coincide con el RNCEmisor simulado. Ser lenient en test, estricto en prod.
     try {
         validateCertMatchesEmisor(sigResult.certInfo, fields.rncEmisor);
     } catch (err) {
-        logger.warn('fe-inbound ecf rejected: cert-rnc mismatch', {
-            ip, code: err.code, rncEmisor: fields.rncEmisor
-        });
-        // 🔵 CAMBIO: incluye rncComprador + estado 1 + codigoMotivo 2
-        return await baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 1,
-            codigoMotivo: 2
-        });
+        const isTestEnv = signingCompany && signingCompany.dgiiEnvironment === 'testecf';
+        if (isTestEnv) {
+            logger.warn('fe-inbound ecf: cert-rnc mismatch ignored in testecf (DGII test artifact)', {
+                ip,
+                code: err.code,
+                rncEmisor: fields.rncEmisor,
+                certFp: sigResult.certInfo.fingerprint256
+            });
+            // NO return — continúa el flujo
+        } else {
+            logger.warn('fe-inbound ecf rejected: cert-rnc mismatch', {
+                ip, code: err.code, rncEmisor: fields.rncEmisor
+            });
+            return await baseAck({
+                rncEmisor: fields.rncEmisor,
+                rncComprador: fields.rncComprador,
+                encf: fields.encf,
+                estado: 1,
+                codigoMotivo: 2
+            });
+        }
     }
-
+    
     // 7. Resolver empresa receptora por RNCComprador
     let company;
     try {
