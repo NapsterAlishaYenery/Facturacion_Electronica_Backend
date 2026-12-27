@@ -12,6 +12,7 @@ const { validateCertMatchesEmisor, validateRequiredFields } = require('./ecf-val
 const { findByKey, createDocument } = require('./inbound-documents.store');
 const { resolveReceiverCompany } = require('./receiver-company.service'); // NEW
 const AuditLog = require('../../models/auditLog.model');
+const { signXmlWithDgiiEcf } = require('../documents/sign/dgii-signer-2.0');
 
 // Imports Seccion ACECF reseiver
 const { parseAcecfFields, validateRequiredAcecfFields } = require('./acecf-parser.service');
@@ -509,22 +510,57 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
 
 async function processRecepcionEcf(rawXml, ctx = {}) {
     const { auth, ip, userAgent } = ctx;
-    const baseAck = (overrides) => ({
-        httpStatus: 200,
-        xml: buildArecfXml({
-            rncEmisor: overrides.rncEmisor || '',
-            rncComprador: overrides.rncComprador || '',
-            encf: overrides.encf || '',
+
+    // Pre-extraer campos (tolerante) — para que el ARECF tenga rncEmisor/rncComprador/encf
+    // aunque rechacemos temprano (DGII valida XSD del ARECF)
+    let preFields = { rncEmisor: '', rncComprador: '', encf: '' };
+    if (rawXml && rawXml.trim()) {
+        try {
+            const p = parseEcfFields(rawXml);
+            preFields = {
+                rncEmisor: p.rncEmisor || '',
+                rncComprador: p.rncComprador || '',
+                encf: p.encf || ''
+            };
+        } catch { /* ignorar — se loguea en step 4 */ }
+    }
+
+    // Resolver company receptora para firmar el ARECF (DGII exige Firma Digital)
+    let signingCompany = null;
+    if (preFields.rncComprador) {
+        try {
+            signingCompany = await resolveReceiverCompany(preFields.rncComprador);
+        } catch { /* ignorar — ARECF saldrá sin firma */ }
+    }
+
+    const baseAck = async (overrides) => {
+        const arecfXml = buildArecfXml({
+            rncEmisor: overrides.rncEmisor || preFields.rncEmisor || '',
+            rncComprador: overrides.rncComprador || preFields.rncComprador || '',
+            encf: overrides.encf || preFields.encf || '',
             estado: overrides.estado === 1 ? 1 : 0,
             codigoMotivo: overrides.codigoMotivo
-        })
-    });
+        });
+
+        if (!signingCompany) {
+            logger.warn('fe-inbound arecf unsigned: company not resolved', { ip });
+            return { httpStatus: 200, xml: arecfXml };
+        }
+
+        try {
+            const xmlSigned = await signXmlWithDgiiEcf(arecfXml, signingCompany, 'ARECF');
+            return { httpStatus: 200, xml: xmlSigned };
+        } catch (err) {
+            logger.error('fe-inbound arecf signing failed', { ip, err: err.message });
+            return { httpStatus: 200, xml: arecfXml };
+        }
+    };
 
     // 1. Bien formado (barato, rechaza basura primero)
     if (!rawXml || !rawXml.trim()) {
         logger.warn('fe-inbound ecf rejected: empty', { ip });
         // 🔵 CAMBIO: estado 1 + codigoMotivo 1 (Error de Especificación)
-        return baseAck({ estado: 1, codigoMotivo: 1 });
+        return await  baseAck({ estado: 1, codigoMotivo: 1 });
     }
 
     // 2. Firma XMLDSig
@@ -536,7 +572,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
             ip, code: err.code, reason: err.message
         });
         // 🔵 CAMBIO: estado 1 + codigoMotivo 2 (Error de Firma Digital)
-        return baseAck({ estado: 1, codigoMotivo: 2 });
+        return await baseAck({ estado: 1, codigoMotivo: 2 });
     }
 
     // 3. Cert vigencia
@@ -545,7 +581,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: cert', { ip, code: err.code });
         // 🔵 CAMBIO: estado 1 + codigoMotivo 2 (cert vencido = falla de firma)
-        return baseAck({ estado: 1, codigoMotivo: 2 });
+        return await baseAck({ estado: 1, codigoMotivo: 2 });
     }
 
     // 4. Parsear campos (sin parsear fecha todavía)
@@ -554,7 +590,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
         fields = parseEcfFields(rawXml);
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: parse', { ip, code: err.code });
-        return baseAck({ estado: 1, codigoMotivo: 1 });
+        return await baseAck({ estado: 1, codigoMotivo: 1 });
     }
 
     // 4b. Parsear fecha (separado — log distinto + ARECF con campos)
@@ -580,7 +616,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: fields', { ip, code: err.code });
         // 🔵 CAMBIO: incluye rncComprador + estado 1 + codigoMotivo 1
-        return baseAck({
+        return await baseAck({
             rncEmisor: fields.rncEmisor,
             rncComprador: fields.rncComprador,
             encf: fields.encf,
@@ -597,7 +633,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
             ip, code: err.code, rncEmisor: fields.rncEmisor
         });
         // 🔵 CAMBIO: incluye rncComprador + estado 1 + codigoMotivo 2
-        return baseAck({
+        return await baseAck({
             rncEmisor: fields.rncEmisor,
             rncComprador: fields.rncComprador,
             encf: fields.encf,
@@ -616,7 +652,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
         });
         // 🔵 CAMBIO: incluye rncComprador + estado 1 + codigoMotivo 4
         // (RNC Comprador no Corresponde)
-        return baseAck({
+        return await baseAck({
             rncEmisor: fields.rncEmisor,
             rncComprador: fields.rncComprador,
             encf: fields.encf,
@@ -633,7 +669,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
             documentId: existing.id
         });
         // 🔵 CAMBIO: incluye rncComprador + estado 0 (Recibido, ya existía)
-        return baseAck({
+        return await baseAck({
             rncEmisor: fields.rncEmisor,
             rncComprador: fields.rncComprador,
             encf: fields.encf,
@@ -657,7 +693,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
                 ip, rncEmisor: fields.rncEmisor, encf: fields.encf
             });
             // 🔵 CAMBIO: incluye rncComprador + estado 0
-            return baseAck({
+            return await aseAck({
                 rncEmisor: fields.rncEmisor,
                 rncComprador: fields.rncComprador,
                 encf: fields.encf,
@@ -701,7 +737,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
 
     // 11. Respuesta
     // 🔵 CAMBIO: incluye rncComprador + estado 0 (Recibido)
-    return baseAck({
+    return await baseAck({
         rncEmisor: fields.rncEmisor,
         rncComprador: fields.rncComprador,
         encf: fields.encf,
