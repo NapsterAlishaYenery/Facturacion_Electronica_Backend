@@ -74,7 +74,11 @@ const recibirEcf = catchAsync(async (req, res) => {
 
 const aprobacionComercial = catchAsync(async (req, res) => {
     const rawXml = extractRawXml(req);
-    const result = await service.processAprobacionComercial(rawXml);
+    const result = await service.processAprobacionComercial(rawXml, {
+        auth: req.feInboundAuth,
+        ip: getClientIp(req),
+        userAgent: req.headers['user-agent'] || null
+    });
     return res.status(result.httpStatus).type('application/xml; charset=utf-8').send(result.xml);
 });
 

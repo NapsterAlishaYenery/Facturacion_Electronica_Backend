@@ -27,6 +27,7 @@ const RfceDocument = require('./RfceDocument');
 const InboundEcfDocument = require('./InboundEcfDocument');
 const DgiiToken = require('./dgiiToken');
 const InboundSeed = require('./InboundSeed.model');
+const InvoiceAcecf = require('./invoiceAcecf.model');
 
 // ============================================================
 // Company (1) ─── (N) Subscription
@@ -415,6 +416,21 @@ DgiiToken.belongsTo(Company, {
     as: 'company'
 });
 
+// ============================================================
+// Invoice (1) ─── (1) InvoiceAcecf
+// ACECF recibido cuando Expedinap es emisor (Hadassa aprueba)
+// ============================================================
+Invoice.hasOne(InvoiceAcecf, {
+    foreignKey: 'invoiceId',
+    as: 'acecf',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE'
+});
+InvoiceAcecf.belongsTo(Invoice, {
+    foreignKey: 'invoiceId',
+    as: 'invoice'
+});
+
 
 
 // ============================================================
@@ -442,5 +458,6 @@ module.exports = {
     RfceDocument,
     InboundEcfDocument,
     DgiiToken,
-    InboundSeed
+    InboundSeed,
+    InvoiceAcecf
 };

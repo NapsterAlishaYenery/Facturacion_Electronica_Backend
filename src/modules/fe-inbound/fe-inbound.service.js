@@ -13,12 +13,61 @@ const { findByKey, createDocument } = require('./inbound-documents.store');
 const { resolveReceiverCompany } = require('./receiver-company.service'); // NEW
 const AuditLog = require('../../models/auditLog.model');
 
+// Imports Seccion ACECF reseiver
+const { parseAcecfFields, validateRequiredAcecfFields } = require('./acecf-parser.service');
+const { findInvoiceByEncf, findAcecfByInvoice, createAcecf } = require('./invoice-acecf.store');
+
 
 const xmlParser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
     trimValues: true
 });
+
+// Copiar parseDgiDate a fe-inbound.service.js
+function parseDgiDate(str) {
+    const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(String(str).trim());
+    if (!m) {
+        const e = new Error(`Invalid DGII date: "${str}"`);
+        e.code = 'INVALID_DATE';
+        throw e;
+    }
+    const [, d, mo, y] = m;
+    return new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+}
+
+/**
+ * Parsea datetime DGII: DD-MM-YYYY HH:MM:SS (hora RD = UTC-4)
+ */
+function parseDgiDateTime(str) {
+    const m = /^(\d{1,2})-(\d{1,2})-(\d{4}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(String(str).trim());
+    if (!m) {
+        const e = new Error(`Invalid DGII datetime: "${str}"`);
+        e.code = 'INVALID_DATETIME';
+        throw e;
+    }
+    const [, d, mo, y, hh, mm, ss] = m;
+    // RD = UTC-4 → sumar 4h para UTC
+    return new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(hh) + 4, Number(mm), Number(ss)));
+}
+
+/**
+ * Construye un ACECF_ACK (ack custom P2P, sin XSD DGII estándar).
+ */
+function buildAcecfAckXml({ rncEmisor, rncComprador, encf, estado = 'Aceptado', motivo = '' }) {
+    const safeMotivo = String(motivo).replace(/[<>&"]/g, '');
+    return (
+        `<?xml version="1.0" encoding="utf-8"?>` +
+        `<ACECF_ACK>` +
+        `<RNCEmisor>${rncEmisor || ''}</RNCEmisor>` +
+        `<RNCComprador>${rncComprador || ''}</RNCComprador>` +
+        `<eNCF>${encf || ''}</eNCF>` +
+        `<Estado>${estado}</Estado>` +
+        (safeMotivo ? `<Motivo>${safeMotivo}</Motivo>` : '') +
+        `</ACECF_ACK>`
+    );
+}
+
 
 function fail(message, statusCode, code) {
     const e = new Error(message);
@@ -205,11 +254,230 @@ function buildArecfXml({ rncEmisor, rncComprador, encf, estado, codigoMotivo, fe
 
 
 
-async function processAprobacionComercial(/* rawXml */) {
-    return {
+async function processAprobacionComercial(rawXml, ctx = {}) {
+    const { auth, ip, userAgent } = ctx;
+    const baseAck = (overrides) => ({
         httpStatus: 200,
-        xml: buildAckXml({ tipo: 'ACECF_ACK', rncEmisor: '', encf: '', estado: 'Aceptado' })
-    };
+        xml: buildAcecfAckXml({
+            rncEmisor: overrides.rncEmisor || '',
+            rncComprador: overrides.rncComprador || '',
+            encf: overrides.encf || '',
+            estado: overrides.estado || 'Rechazado',
+            motivo: overrides.motivo || ''
+        })
+    });
+
+    // 1. XML bien formado
+    if (!rawXml || !rawXml.trim()) {
+        logger.warn('fe-inbound acecf rejected: empty', { ip });
+        return baseAck({ estado: 'Rechazado', motivo: 'XML vacío' });
+    }
+
+    // 2. Firma XMLDSig
+    let sigResult;
+    try {
+        sigResult = verifyXmlDSig(rawXml);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: signature', {
+            ip, code: err.code, reason: err.message
+        });
+        return baseAck({ estado: 'Rechazado', motivo: `Firma: ${err.code || err.message}` });
+    }
+
+    // 3. Cert vigencia
+    try {
+        checkCertValidity(sigResult.certInfo);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: cert', { ip, code: err.code });
+        return baseAck({ estado: 'Rechazado', motivo: `Certificado: ${err.message}` });
+    }
+
+    // 4. Parsear campos del ACECF
+    let fields;
+    try {
+        fields = parseAcecfFields(rawXml);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: parse', { ip, code: err.code });
+        return baseAck({ estado: 'Rechazado', motivo: err.message });
+    }
+
+    // 5. Campos requeridos
+    try {
+        validateRequiredAcecfFields(fields);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: fields', { ip, code: err.code });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Rechazado',
+            motivo: err.message
+        });
+    }
+
+    // 6. Cert ↔ RNCComprador (Hadassa firma el ACECF)
+    //    Reusamos validateCertMatchesEmisor con rncComprador como arg
+    try {
+        validateCertMatchesEmisor(sigResult.certInfo, fields.rncComprador);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: cert-rnc mismatch', {
+            ip, code: err.code, rncComprador: fields.rncComprador
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Rechazado',
+            motivo: err.message
+        });
+    }
+
+    // 7. Buscar el Invoice (Expedinap es el emisor original)
+    const invoice = await findInvoiceByEncf(fields.encf, fields.rncEmisor);
+    if (!invoice) {
+        logger.warn('fe-inbound acecf rejected: invoice not found', {
+            ip, encf: fields.encf
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Rechazado',
+            motivo: `Factura ${fields.encf} no encontrada`
+        });
+    }
+
+    // 8. Verificar que RNCEmisor (ACECF) = issuerRnc (Invoice)
+    if (String(invoice.issuerRnc || '').trim() !== String(fields.rncEmisor).trim()) {
+        logger.warn('fe-inbound acecf rejected: emisor mismatch', {
+            ip,
+            invoiceRnc: invoice.issuerRnc,
+            acecfRnc: fields.rncEmisor,
+            encf: fields.encf
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Rechazado',
+            motivo: 'RNCEmisor del ACECF no coincide con el emisor de la factura'
+        });
+    }
+
+    // 8.5. Verificar rncComprador ↔ invoice.receiverRnc (data integrity) COLOCAR DESPUES DE TEST
+    // if (invoice.receiverRnc && String(invoice.receiverRnc).trim() !== String(fields.rncComprador).trim()) {
+    //     logger.warn('fe-inbound acecf rejected: comprador mismatch', {
+    //         ip,
+    //         invoiceRnc: invoice.receiverRnc,
+    //         acecfRnc: fields.rncComprador,
+    //         encf: fields.encf
+    //     });
+    //     return baseAck({
+    //         rncEmisor: fields.rncEmisor,
+    //         rncComprador: fields.rncComprador,
+    //         encf: fields.encf,
+    //         estado: 'Rechazado',
+    //         motivo: 'RNCComprador del ACECF no coincide con el comprador de la factura'
+    //     });
+    // }
+
+    // 9. Idempotencia
+    const existing = await findAcecfByInvoice(invoice.id);
+    if (existing) {
+        logger.info('fe-inbound acecf duplicate (idempotent)', {
+            ip, encf: fields.encf, acecfId: existing.id
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Aceptado'
+        });
+    }
+
+    // 10. Parsear fecha + persistir
+    let fechaHoraAprobacion;
+    try {
+        fechaHoraAprobacion = parseDgiDateTime(fields.fechaHoraAprobacionComercial);
+    } catch (err) {
+        logger.warn('fe-inbound acecf rejected: datetime', {
+            ip, code: err.code, value: fields.fechaHoraAprobacionComercial
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 'Rechazado',
+            motivo: err.message
+        });
+    }
+
+    let acecf;
+    try {
+        acecf = await createAcecf({
+            invoiceId: invoice.id,
+            fields,
+            rawXml,
+            fechaHoraAprobacion,
+            certInfo: sigResult.certInfo
+        });
+    } catch (err) {
+        // Race condition: UNIQUE constraint en invoice_id o encf
+        if (err.name === 'SequelizeUniqueConstraintError' || err.parent?.code === '23505') {
+            logger.info('fe-inbound acecf duplicate (race)', {
+                ip, encf: fields.encf
+            });
+            return baseAck({
+                rncEmisor: fields.rncEmisor,
+                rncComprador: fields.rncComprador,
+                encf: fields.encf,
+                estado: 'Aceptado'
+            });
+        }
+        throw err;
+    }
+
+    // 11. AuditLog
+    try {
+        await AuditLog.create({
+            companyId: invoice.companyId,
+            userId: null,
+            action: 'fe-inbound.acecf.received',
+            entity: 'invoice_acecf',
+            entityId: acecf.id,
+            after: {
+                encf: fields.encf,
+                rncEmisor: fields.rncEmisor,
+                rncComprador: fields.rncComprador,
+                estado: Number(fields.estado),
+                detalleMotivoRechazo: fields.detalleMotivoRechazo || null,
+                invoiceId: invoice.id,
+                montoTotal: fields.montoTotal,
+                certFp: sigResult.certInfo.fingerprint256,
+                certSubject: sigResult.certInfo.subject,
+                matchedForm: sigResult.certInfo.matchedForm
+            },
+            ip, userAgent
+        });
+    } catch (err) {
+        logger.error('fe-inbound acecf audit failed', { err: err.message, encf: fields.encf });
+    }
+
+    logger.info('fe-inbound acecf accepted', {
+        ip,
+        encf: fields.encf,
+        estado: Number(fields.estado),
+        invoiceId: invoice.id,
+        acecfId: acecf.id
+    });
+
+    // 12. Respuesta
+    return baseAck({
+        rncEmisor: fields.rncEmisor,
+        rncComprador: fields.rncComprador,
+        encf: fields.encf,
+        estado: 'Aceptado'
+    });
 }
 
 
@@ -258,6 +526,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
     let fields;
     try {
         fields = parseEcfFields(rawXml);
+        fields.fechaEmision = parseDgiDate(fields.fechaEmision);
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: parse', { ip, code: err.code });
         // 🔵 CAMBIO: estado 1 + codigoMotivo 1 (Error de Especificación)

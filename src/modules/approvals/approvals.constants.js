@@ -8,9 +8,6 @@ const ACECF_ESTADO = Object.freeze({
     RECHAZADO: 2
 });
 
-// Solo estos tipos de e-CF son aprobables vía ACECF
-const APPROVABLE_TYPES = Object.freeze(['31', '33', '34', '44', '45']);
-
 // Máquina de estados del flujo local
 //   pending  → recepción, pendiente de decisión del usuario
 //   approved → ACECF generado + firmado + enviado OK (Estado=1)
@@ -36,7 +33,6 @@ const ACECF_VERSION = '1.0';
 
 module.exports = {
     ACECF_ESTADO,
-    APPROVABLE_TYPES,
     INBOUND_STATUS,
     RETRYABLE_STATUSES,
     ACECF_VERSION

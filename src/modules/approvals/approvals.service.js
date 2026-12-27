@@ -2,9 +2,6 @@
 // Servicio de Approvals (ACECF)
 // ============================================================
 
-const { Op } = require('sequelize');
-const { DOMParser } = require('@xmldom/xmldom'); // reemplaza libxmljs2
-
 const {
     Company,
     InboundEcfDocument,
@@ -15,95 +12,13 @@ const { AppError } = require('../../shared/middlewares/error.middleware');
 
 // Solo generateACECF (SIN validateAcecfAgainstXSD por ahora)
 const { generateACECF } = require('./acecf-generator');
-const {
-    ACECF_ESTADO,
-    APPROVABLE_TYPES,
-    INBOUND_STATUS,
-    RETRYABLE_STATUSES
-} = require('./approvals.constants');
+
 
 // Firmador de ACECF
 const { signAcecfXml } = require('../documents/sign');
 
 // Facade DGII
 const dgii = require('../dgii/dgii.service');
-
-
-// ------------------------------------------------------------
-// Parseo de fecha DGII: DD-MM-YYYY → Date (UTC midnight)
-// ------------------------------------------------------------
-function parseDgiDate(str) {
-    const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(String(str).trim());
-    if (!m) {
-        throw new AppError(
-            `Invalid date format: "${str}" (expected DD-MM-YYYY)`,
-            400,
-            'INVALID_DATE'
-        );
-    }
-    const [, d, mo, y] = m;
-    const date = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
-    if (Number.isNaN(date.getTime())) {
-        throw new AppError(`Invalid date: "${str}"`, 400, 'INVALID_DATE');
-    }
-    return date;
-}
-// ------------------------------------------------------------
-// Parsing XML con @xmldom/xmldom (ya en package.json)
-// ------------------------------------------------------------
-function parseXml(xmlContent) {
-    const errors = [];
-    const parser = new DOMParser({
-        errorHandler: {
-            warning: () => { },
-            error: (msg) => errors.push(msg),
-            fatalError: (msg) => errors.push(msg)
-        }
-    });
-
-    const doc = parser.parseFromString(xmlContent, 'text/xml');
-
-    // xmldom a veces no lanza; checa parsererror
-    if (errors.length > 0) {
-        throw new Error(errors[0]);
-    }
-    const errNodes = doc.getElementsByTagName('parsererror');
-    if (errNodes.length > 0) {
-        throw new Error('XML parse error');
-    }
-    if (!doc.documentElement) {
-        throw new Error('XML has no root element');
-    }
-    return doc;
-}
-
-function rootTagOf(xmlContent) {
-    return parseXml(xmlContent).documentElement.tagName;
-}
-
-// Extrae los campos DGII del e-CF.
-// Los tags son únicos en el documento, así que buscamos por nombre
-// directamente (no necesitamos XPath).
-function extractEcfFields(xmlContent) {
-    const doc = parseXml(xmlContent);
-
-    const get = (tagName) => {
-        const nodes = doc.getElementsByTagName(tagName);
-        if (!nodes || nodes.length === 0) return null;
-        const text = String(nodes[0].textContent || '').trim();
-        return text || null;
-    };
-
-    return {
-        rncEmisor: get('RNCEmisor'),
-        encf: get('eNCF'),
-        tipoEcf: get('TipoeCF'),
-        fechaEmisionRaw: get('FechaEmision'),
-        montoTotalRaw: get('MontoTotal'),
-        rncComprador: get('RNCComprador')
-    };
-}
-
 
 
 // ------------------------------------------------------------
@@ -115,7 +30,7 @@ async function writeAudit({ companyId, userId, action, entityId, before, after, 
             companyId: companyId || null,
             userId: userId || null,
             action,
-            entity: 'InboundEcfDocument',
+            entity: 'inbound_ecf_document',
             entityId: entityId || null,
             before: before || null,
             after: after || null,
@@ -127,119 +42,9 @@ async function writeAudit({ companyId, userId, action, entityId, before, after, 
     }
 }
 
-// ============================================================
-// 1) Recibir e-CF entrante
-// ============================================================
-async function receiveInboundEcf(companyId, xmlContent, reqUser, reqInfo) {
-    if (!xmlContent || typeof xmlContent !== 'string') {
-        throw new AppError('XML body is required', 400, 'XML_REQUIRED');
-    }
-
-    // 1. Parsear (y validar root)
-    let rootName;
-    try {
-        rootName = rootTagOf(xmlContent);
-    } catch (e) {
-        throw new AppError(`Invalid XML: ${e.message}`, 400, 'INVALID_XML');
-    }
-    if (rootName !== 'ECF') {
-        throw new AppError(
-            `Expected <ECF> root, got <${rootName}>. Only e-CF documents can be approved.`,
-            400,
-            'NOT_ECF_DOCUMENT'
-        );
-    }
-
-    // 2. Extraer campos
-    const { rncEmisor, encf, tipoEcf, fechaEmisionRaw, montoTotalRaw, rncComprador } =
-        extractEcfFields(xmlContent);
-
-    if (!rncEmisor || !encf || !tipoEcf || !fechaEmisionRaw || !montoTotalRaw) {
-        throw new AppError(
-            'e-CF is missing required fields (RNCEmisor, eNCF, TipoeCF, FechaEmision, MontoTotal)',
-            400,
-            'INCOMPLETE_ECF'
-        );
-    }
-    if (!rncComprador) {
-        throw new AppError(
-            'e-CF has no RNCComprador; this document cannot be approved via ACECF',
-            400,
-            'RNC_COMPRADOR_REQUIRED'
-        );
-    }
-
-    // 3. Tipo aprobable
-    if (!APPROVABLE_TYPES.includes(String(tipoEcf))) {
-        throw new AppError(
-            `Tipo e-CF ${tipoEcf} is not approvable (allowed: ${APPROVABLE_TYPES.join(', ')})`,
-            400,
-            'TYPE_NOT_APPROVABLE'
-        );
-    }
-
-    // 4. Verificar que el comprador sea la empresa actual
-    const company = await Company.findByPk(companyId);
-    if (!company) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
-
-    const companyRnc = String(company.rnc).trim();
-    const compradorRnc = String(rncComprador).trim();
-    if (companyRnc !== compradorRnc) {
-        throw new AppError(
-            `RNCComprador (${compradorRnc}) does not match company RNC (${companyRnc})`,
-            400,
-            'RNC_MISMATCH'
-        );
-    }
-
-    // 5. Duplicado
-    const existing = await InboundEcfDocument.findOne({
-        where: { rncEmisor, encf, rncComprador }
-    });
-    if (existing) {
-        throw new AppError(
-            `Duplicate inbound e-CF (${rncEmisor} / ${encf} / ${rncComprador})`,
-            409,
-            'DUPLICATE_ENTRY'
-        );
-    }
-
-    // 6. Parsear fecha y crear
-    const fechaEmision = parseDgiDate(fechaEmisionRaw);
-
-    const record = await InboundEcfDocument.create({
-        companyId,
-        rncEmisor: String(rncEmisor),
-        encf: String(encf),
-        tipoEcf: String(tipoEcf),
-        fechaEmision,
-        montoTotal: Number(montoTotalRaw),
-        rncComprador: String(rncComprador),
-        xmlContent,
-        status: INBOUND_STATUS.PENDING
-    });
-
-    // 7. Audit
-    await writeAudit({
-        companyId,
-        userId: reqUser?.id,
-        action: 'INBOUND_ECF_RECEIVED',
-        entityId: record.id,
-        after: {
-            status: INBOUND_STATUS.PENDING,
-            rncEmisor: record.rncEmisor,
-            encf: record.encf,
-            tipoEcf: record.tipoEcf,
-            montoTotal: record.montoTotal
-        },
-        reqInfo
-    });
-
-    return record;
-}
 
 // ============================================================
-// 2) Listar
+// 1) Listar
 // ============================================================
 async function listInboundEcfs(companyId, filters = {}) {
     const { status, tipoEcf, rncEmisor, encf, page = 1, limit = 20 } = filters;
@@ -273,7 +78,7 @@ async function listInboundEcfs(companyId, filters = {}) {
 }
 
 // ============================================================
-// 3) Detalle
+// 2) Detalle
 // ============================================================
 async function getInboundEcfById(companyId, id) {
     const record = await InboundEcfDocument.findOne({ where: { id, companyId } });
@@ -282,7 +87,7 @@ async function getInboundEcfById(companyId, id) {
 }
 
 // ============================================================
-// 4) Aprobar / Rechazar
+// 3) Aprobar / Rechazar
 // ============================================================
 async function approveInboundEcf(companyId, id, estado, motivoRechazo, fechaHoraAprobacionComercial, reqUser, reqInfo) {
     // a. Localizar y validar estado
@@ -411,7 +216,7 @@ async function approveInboundEcf(companyId, id, estado, motivoRechazo, fechaHora
 }
 
 // ============================================================
-// 5) Consultar estado (solo lee DB, NO llama a DGII)
+// 4) Consultar estado (solo lee DB, NO llama a DGII)
 //
 // ⚠️ ACECF NO tiene trackId ni polling. DGII responde síncrono
 // en el mismo POST /AprobacionComercial con { codigo, estado, mensaje }.
@@ -426,7 +231,6 @@ async function pollApprovalStatus(companyId, id) {
 }
 
 module.exports = {
-    receiveInboundEcf,
     listInboundEcfs,
     getInboundEcfById,
     approveInboundEcf,

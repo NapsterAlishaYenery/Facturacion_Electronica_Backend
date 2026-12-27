@@ -5,36 +5,6 @@
 const approvalsService = require('./approvals.service');
 const catchAsync = require('../../shared/utils/catchAsync');
 
-// POST /api/approvals/inbound
-const receiveInboundEcf = catchAsync(async (req, res) => {
-    if (!req.file || !req.file.buffer) {
-        return res.status(400).json({
-            success: false,
-            message: 'XML file is required (form-data field "xml")',
-            code: 'XML_FILE_REQUIRED'
-        });
-    }
-
-    const xmlContent = req.file.buffer.toString('utf8');
-
-    const reqInfo = {
-        ip: req.ip,
-        userAgent: req.get('user-agent')
-    };
-
-    const record = await approvalsService.receiveInboundEcf(
-        req.user.companyId,
-        xmlContent,
-        req.user,
-        reqInfo
-    );
-
-    res.status(201).json({
-        success: true,
-        message: 'Inbound e-CF received successfully',
-        data: { inboundEcf: record }
-    });
-});
 
 // GET /api/approvals
 const listInboundEcfs = catchAsync(async (req, res) => {
@@ -114,7 +84,6 @@ const pollApprovalStatus = catchAsync(async (req, res) => {
 });
 
 module.exports = {
-    receiveInboundEcf,
     listInboundEcfs,
     getInboundEcfById,
     approveInboundEcf,

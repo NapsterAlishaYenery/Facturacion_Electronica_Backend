@@ -10,7 +10,6 @@ const roleMiddleware = require('../../shared/middlewares/role.middleware');
 const validate = require('../../shared/middlewares/validate.middleware');
 const { writeLimiter, readLimiter } = require('../../shared/middlewares/rateLimit.middleware');
 
-const { uploadInboundXml } = require('./approvals.multer');
 const {
     approveInboundSchema,
     inboundIdParamsSchema,
@@ -24,14 +23,7 @@ router.get('/ping', (req, res) => {
     res.json({ module: 'approvals', status: 'ok', ready: true });
 });
 
-// POST /api/approvals/inbound
-router.post('/inbound',
-    authMiddleware,
-    roleMiddleware('company_admin'),
-    writeLimiter,
-    uploadInboundXml,
-    approvalsController.receiveInboundEcf
-);
+
 
 // GET /api/approvals
 router.get('/',
