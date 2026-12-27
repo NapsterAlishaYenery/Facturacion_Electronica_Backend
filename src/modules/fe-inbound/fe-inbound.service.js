@@ -704,7 +704,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
                 ip, rncEmisor: fields.rncEmisor, encf: fields.encf
             });
             // 🔵 CAMBIO: incluye rncComprador + estado 0
-            return await aseAck({
+            return await baseAck({
                 rncEmisor: fields.rncEmisor,
                 rncComprador: fields.rncComprador,
                 encf: fields.encf,
