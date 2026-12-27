@@ -29,9 +29,7 @@ const xmlParser = new XMLParser({
 function parseDgiDate(str) {
     const s = String(str || '').trim();
     if (!s) {
-        const e = new Error(`Empty date`);
-        e.code = 'INVALID_DATE';
-        throw e;
+        return null;  // ← empty → null (no throw)
     }
 
     // 1. DD-MM-YYYY (formato DGII estándar)
@@ -560,7 +558,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
     if (!rawXml || !rawXml.trim()) {
         logger.warn('fe-inbound ecf rejected: empty', { ip });
         // 🔵 CAMBIO: estado 1 + codigoMotivo 1 (Error de Especificación)
-        return await  baseAck({ estado: 1, codigoMotivo: 1 });
+        return await baseAck({ estado: 1, codigoMotivo: 1 });
     }
 
     // 2. Firma XMLDSig
@@ -593,16 +591,28 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
         return await baseAck({ estado: 1, codigoMotivo: 1 });
     }
 
-    // 4b. Parsear fecha (separado — log distinto + ARECF con campos)
+    // 4b. Parsear fecha (opcional — si falta, fallback hoy + log para debug)
     try {
-        fields.fechaEmision = parseDgiDate(fields.fechaEmision);
+        const parsed = parseDgiDate(fields.fechaEmision);
+        if (parsed) {
+            fields.fechaEmision = parsed;
+        } else {
+            logger.warn('fe-inbound ecf: empty FechaEmision in DGII e-CF — using fallback', {
+                ip,
+                rncEmisor: fields.rncEmisor,
+                encf: fields.encf,
+                // Diagnóstico: primeros 1500 chars del XML para ver qué manda DGII realmente
+                rawXmlSnippet: rawXml.substring(0, 1500)
+            });
+            fields.fechaEmision = new Date();  // fallback: hoy
+        }
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: date', {
             ip,
             code: err.code,
-            fechaRaw: fields.fechaEmision    // 🔵 diagnóstico para ver qué manda DGII
+            fechaRaw: fields.fechaEmision
         });
-        return baseAck({
+        return await baseAck({
             rncEmisor: fields.rncEmisor,
             rncComprador: fields.rncComprador,
             encf: fields.encf,
@@ -610,6 +620,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
             codigoMotivo: 1
         });
     }
+
     // 5. Campos requeridos
     try {
         validateRequiredFields(fields);
