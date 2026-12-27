@@ -8,6 +8,12 @@ const {
     AuditLog
 } = require('../../models');
 
+const {
+    ACECF_ESTADO,
+    INBOUND_STATUS,
+    RETRYABLE_STATUSES
+} = require('./approvals.constants');
+
 const { AppError } = require('../../shared/middlewares/error.middleware');
 
 // Solo generateACECF (SIN validateAcecfAgainstXSD por ahora)
