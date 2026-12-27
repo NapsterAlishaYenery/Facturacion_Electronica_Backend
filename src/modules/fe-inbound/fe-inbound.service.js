@@ -26,14 +26,40 @@ const xmlParser = new XMLParser({
 
 // Copiar parseDgiDate a fe-inbound.service.js
 function parseDgiDate(str) {
-    const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(String(str).trim());
-    if (!m) {
-        const e = new Error(`Invalid DGII date: "${str}"`);
+    const s = String(str || '').trim();
+    if (!s) {
+        const e = new Error(`Empty date`);
         e.code = 'INVALID_DATE';
         throw e;
     }
-    const [, d, mo, y] = m;
-    return new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+
+    // 1. DD-MM-YYYY (formato DGII estándar)
+    let m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(s);
+    if (m) {
+        return new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])));
+    }
+
+    // 2. YYYY-MM-DD (ISO date only)
+    m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+    if (m) {
+        return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    }
+
+    // 3. DD-MM-YYYY HH:MM:SS (con hora — DGII a veces lo incluye)
+    m = /^(\d{1,2})-(\d{1,2})-(\d{4})[ T](\d{1,2}):(\d{2}):(\d{2})/.exec(s);
+    if (m) {
+        return new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6])));
+    }
+
+    // 4. Fallback: Date.parse (acepta ISO 8601 con T y timezone, etc.)
+    const t = Date.parse(s);
+    if (!Number.isNaN(t)) {
+        return new Date(t);
+    }
+
+    const e = new Error(`Invalid DGII date: "${str}"`);
+    e.code = 'INVALID_DATE';
+    throw e;
 }
 
 /**
@@ -522,17 +548,32 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
         return baseAck({ estado: 1, codigoMotivo: 2 });
     }
 
-    // 4. Parsear campos
+    // 4. Parsear campos (sin parsear fecha todavía)
     let fields;
     try {
         fields = parseEcfFields(rawXml);
-        fields.fechaEmision = parseDgiDate(fields.fechaEmision);
     } catch (err) {
         logger.warn('fe-inbound ecf rejected: parse', { ip, code: err.code });
-        // 🔵 CAMBIO: estado 1 + codigoMotivo 1 (Error de Especificación)
         return baseAck({ estado: 1, codigoMotivo: 1 });
     }
 
+    // 4b. Parsear fecha (separado — log distinto + ARECF con campos)
+    try {
+        fields.fechaEmision = parseDgiDate(fields.fechaEmision);
+    } catch (err) {
+        logger.warn('fe-inbound ecf rejected: date', {
+            ip,
+            code: err.code,
+            fechaRaw: fields.fechaEmision    // 🔵 diagnóstico para ver qué manda DGII
+        });
+        return baseAck({
+            rncEmisor: fields.rncEmisor,
+            rncComprador: fields.rncComprador,
+            encf: fields.encf,
+            estado: 1,
+            codigoMotivo: 1
+        });
+    }
     // 5. Campos requeridos
     try {
         validateRequiredFields(fields);
