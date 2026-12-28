@@ -79,7 +79,7 @@ const aprobacionComercial = catchAsync(async (req, res) => {
         ip: getClientIp(req),
         userAgent: req.headers['user-agent'] || null
     });
-    return res.status(result.httpStatus).type('application/xml; charset=utf-8').send(result.xml);
+    return res.status(result.httpStatus).json(result.json);
 });
 
 module.exports = {

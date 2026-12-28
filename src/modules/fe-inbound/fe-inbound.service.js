@@ -281,21 +281,19 @@ function buildArecfXml({ rncEmisor, rncComprador, encf, estado, codigoMotivo, fe
 
 async function processAprobacionComercial(rawXml, ctx = {}) {
     const { auth, ip, userAgent } = ctx;
-    const baseAck = (overrides) => ({
+
+    // Respuesta DGII (PDF guía): estado "OK" | "Error" | "Incorrecto"
+    // JSON: {"estado":"OK"} o {"estado":"Error","motivo":"..."}
+    const ackOk = () => ({ httpStatus: 200, json: { estado: 'OK' } });
+    const ackError = (motivo) => ({
         httpStatus: 200,
-        xml: buildAcecfAckXml({
-            rncEmisor: overrides.rncEmisor || '',
-            rncComprador: overrides.rncComprador || '',
-            encf: overrides.encf || '',
-            estado: overrides.estado || 'Rechazado',
-            motivo: overrides.motivo || ''
-        })
+        json: { estado: 'Error', motivo: motivo || 'Incorrecto' }
     });
 
     // 1. XML bien formado
     if (!rawXml || !rawXml.trim()) {
         logger.warn('fe-inbound acecf rejected: empty', { ip });
-        return baseAck({ estado: 'Rechazado', motivo: 'XML vacío' });
+        return ackError('XML vacío');
     }
 
     // 2. Firma XMLDSig
@@ -306,7 +304,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         logger.warn('fe-inbound acecf rejected: signature', {
             ip, code: err.code, reason: err.message
         });
-        return baseAck({ estado: 'Rechazado', motivo: `Firma: ${err.code || err.message}` });
+        return ackError(`Firma: ${err.code || err.message}`);
     }
 
     // 3. Cert vigencia
@@ -314,7 +312,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         checkCertValidity(sigResult.certInfo);
     } catch (err) {
         logger.warn('fe-inbound acecf rejected: cert', { ip, code: err.code });
-        return baseAck({ estado: 'Rechazado', motivo: `Certificado: ${err.message}` });
+        return ackError(`Certificado: ${err.message}`);
     }
 
     // 4. Parsear campos del ACECF
@@ -323,7 +321,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         fields = parseAcecfFields(rawXml);
     } catch (err) {
         logger.warn('fe-inbound acecf rejected: parse', { ip, code: err.code });
-        return baseAck({ estado: 'Rechazado', motivo: err.message });
+        return ackError(err.message);
     }
 
     // 5. Campos requeridos
@@ -331,30 +329,35 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         validateRequiredAcecfFields(fields);
     } catch (err) {
         logger.warn('fe-inbound acecf rejected: fields', { ip, code: err.code });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Rechazado',
-            motivo: err.message
-        });
+        return ackError(err.message);
     }
 
     // 6. Cert ↔ RNCComprador (Hadassa firma el ACECF)
-    //    Reusamos validateCertMatchesEmisor con rncComprador como arg
+    //    Igual que en recepción e-CF: lenient en testecf (DGII test artifact)
     try {
         validateCertMatchesEmisor(sigResult.certInfo, fields.rncComprador);
     } catch (err) {
-        logger.warn('fe-inbound acecf rejected: cert-rnc mismatch', {
-            ip, code: err.code, rncComprador: fields.rncComprador
-        });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Rechazado',
-            motivo: err.message
-        });
+        // Resolver company por RNCEmisor para verificar entorno DGII
+        let company = null;
+        try {
+            company = await resolveReceiverCompany(fields.rncEmisor);
+        } catch { /* ignore */ }
+        const isTestEnv = company && company.dgiiEnvironment === 'testecf';
+
+        if (isTestEnv) {
+            logger.warn('fe-inbound acecf: cert-rnc mismatch ignored in testecf (DGII test artifact)', {
+                ip,
+                code: err.code,
+                rncComprador: fields.rncComprador,
+                certFp: sigResult.certInfo.fingerprint256
+            });
+            // NO return — continúa el flujo
+        } else {
+            logger.warn('fe-inbound acecf rejected: cert-rnc mismatch', {
+                ip, code: err.code, rncComprador: fields.rncComprador
+            });
+            return ackError(err.message);
+        }
     }
 
     // 7. Buscar el Invoice (Expedinap es el emisor original)
@@ -363,13 +366,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         logger.warn('fe-inbound acecf rejected: invoice not found', {
             ip, encf: fields.encf
         });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Rechazado',
-            motivo: `Factura ${fields.encf} no encontrada`
-        });
+        return ackError(`Factura ${fields.encf} no encontrada`);
     }
 
     // 8. Verificar que RNCEmisor (ACECF) = issuerRnc (Invoice)
@@ -380,31 +377,8 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
             acecfRnc: fields.rncEmisor,
             encf: fields.encf
         });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Rechazado',
-            motivo: 'RNCEmisor del ACECF no coincide con el emisor de la factura'
-        });
+        return ackError('RNCEmisor del ACECF no coincide con el emisor de la factura');
     }
-
-    // 8.5. Verificar rncComprador ↔ invoice.receiverRnc (data integrity) COLOCAR DESPUES DE TEST
-    // if (invoice.receiverRnc && String(invoice.receiverRnc).trim() !== String(fields.rncComprador).trim()) {
-    //     logger.warn('fe-inbound acecf rejected: comprador mismatch', {
-    //         ip,
-    //         invoiceRnc: invoice.receiverRnc,
-    //         acecfRnc: fields.rncComprador,
-    //         encf: fields.encf
-    //     });
-    //     return baseAck({
-    //         rncEmisor: fields.rncEmisor,
-    //         rncComprador: fields.rncComprador,
-    //         encf: fields.encf,
-    //         estado: 'Rechazado',
-    //         motivo: 'RNCComprador del ACECF no coincide con el comprador de la factura'
-    //     });
-    // }
 
     // 9. Idempotencia
     const existing = await findAcecfByInvoice(invoice.id);
@@ -412,12 +386,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         logger.info('fe-inbound acecf duplicate (idempotent)', {
             ip, encf: fields.encf, acecfId: existing.id
         });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Aceptado'
-        });
+        return ackOk();
     }
 
     // 10. Parsear fecha + persistir
@@ -428,13 +397,7 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         logger.warn('fe-inbound acecf rejected: datetime', {
             ip, code: err.code, value: fields.fechaHoraAprobacionComercial
         });
-        return baseAck({
-            rncEmisor: fields.rncEmisor,
-            rncComprador: fields.rncComprador,
-            encf: fields.encf,
-            estado: 'Rechazado',
-            motivo: err.message
-        });
+        return ackError(err.message);
     }
 
     let acecf;
@@ -447,17 +410,11 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
             certInfo: sigResult.certInfo
         });
     } catch (err) {
-        // Race condition: UNIQUE constraint en invoice_id o encf
         if (err.name === 'SequelizeUniqueConstraintError' || err.parent?.code === '23505') {
             logger.info('fe-inbound acecf duplicate (race)', {
                 ip, encf: fields.encf
             });
-            return baseAck({
-                rncEmisor: fields.rncEmisor,
-                rncComprador: fields.rncComprador,
-                encf: fields.encf,
-                estado: 'Aceptado'
-            });
+            return ackOk();
         }
         throw err;
     }
@@ -496,13 +453,8 @@ async function processAprobacionComercial(rawXml, ctx = {}) {
         acecfId: acecf.id
     });
 
-    // 12. Respuesta
-    return baseAck({
-        rncEmisor: fields.rncEmisor,
-        rncComprador: fields.rncComprador,
-        encf: fields.encf,
-        estado: 'Aceptado'
-    });
+    // 12. Respuesta OK
+    return ackOk();
 }
 
 
@@ -665,7 +617,7 @@ async function processRecepcionEcf(rawXml, ctx = {}) {
             });
         }
     }
-    
+
     // 7. Resolver empresa receptora por RNCComprador
     let company;
     try {
